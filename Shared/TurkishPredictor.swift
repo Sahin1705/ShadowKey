@@ -1,0 +1,1010 @@
+import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
+
+public struct PredictionSlot: Equatable, Sendable {
+    public let display: String
+    public let insertion: String
+    public let replaceCount: Int
+    public let isPrimary: Bool
+    public let isLiteralKeep: Bool
+    public let consumedOTP: String?
+
+    public init(display: String, insertion: String, replaceCount: Int, isPrimary: Bool = false, isLiteralKeep: Bool = false, consumedOTP: String? = nil) {
+        self.display = display
+        self.insertion = insertion
+        self.replaceCount = replaceCount
+        self.isPrimary = isPrimary
+        self.isLiteralKeep = isLiteralKeep
+        self.consumedOTP = consumedOTP
+    }
+}
+
+public struct ContextTokens: Equatable, Sendable {
+    public let previousWord: String?
+    public let currentPrefix: String
+    public let capitalizeSuggestion: Bool
+    public let allCapsSuggestion: Bool
+}
+
+struct LearnedMemory: Codable {
+    var unigrams: [String: Int] = [:]
+    var bigrams: [String: [String: Int]] = [:]
+}
+
+// MARK: - Memory-Mapped 50,000-Word Turkish Frequency Corpus (~200 KB heap, 0 KB dirty mmap pages)
+
+final class MappedTurkishCorpus {
+    private let data: Data
+    // Packed UInt32 = (byteOffset << 6) | byteLength (supports up to 64 MB file & 63-byte UTF-8 words)
+    private var buckets: [UInt16: [UInt32]] = [:]
+    private var firstByteAll: [UInt8: [UInt32]] = [:]
+    private var firstByteTop: [UInt8: [UInt32]] = [:]
+    let wordCount: Int
+
+    init(fileURL: URL? = nil) {
+        let resolvedURL = fileURL
+            ?? Bundle(for: MappedTurkishCorpus.self).url(forResource: "tr_50k", withExtension: "txt")
+            ?? Bundle.main.url(forResource: "tr_50k", withExtension: "txt")
+
+        guard let url = resolvedURL,
+              let mapped = try? Data(contentsOf: url, options: .mappedIfSafe),
+              !mapped.isEmpty else {
+            self.data = Data()
+            self.wordCount = 0
+            return
+        }
+
+        self.data = mapped
+        var tempBuckets: [UInt16: [UInt32]] = [:]
+        tempBuckets.reserveCapacity(512)
+        var tempFirstAll: [UInt8: [UInt32]] = [:]
+        tempFirstAll.reserveCapacity(32)
+        var tempFirst: [UInt8: [UInt32]] = [:]
+        var count = 0
+
+        mapped.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.bindMemory(to: UInt8.self).baseAddress else { return }
+            let total = rawBuf.count
+            var lineStart = 0
+            var i = 0
+
+            while i <= total {
+                if i == total || base[i] == 0x0A || base[i] == 0x0D {
+                    let len = i - lineStart
+                    if len >= 2 && len < 64 {
+                        var idx = lineStart
+                        let f0 = Self.readFoldedChar(base: base, index: &idx, end: i)
+                        let f1 = idx < i ? Self.readFoldedChar(base: base, index: &idx, end: i) : 0
+                        if f0 != 0 && f1 != 0 {
+                            let packed = (UInt32(lineStart) << 6) | UInt32(len)
+                            let key = (UInt16(f0) << 8) | UInt16(f1)
+                            tempBuckets[key, default: []].append(packed)
+                            tempFirstAll[f0, default: []].append(packed)
+                            if (tempFirst[f0]?.count ?? 0) < 12 {
+                                tempFirst[f0, default: []].append(packed)
+                            }
+                            count += 1
+                        }
+                    }
+                    lineStart = i + 1
+                }
+                i += 1
+            }
+        }
+
+        self.buckets = tempBuckets
+        self.firstByteAll = tempFirstAll
+        self.firstByteTop = tempFirst
+        self.wordCount = count
+    }
+
+    /// Iterates frequency-ranked words starting with any of `startFoldedBytes` and ending with `endFoldedSet` without String allocations until filter passes
+    func enumerateSwipeCandidates(
+        startFoldedBytes: [UInt8],
+        endFoldedSet: Set<UInt8>,
+        maxRankPerStart: Int = 2200,
+        visitor: (_ utf8Ptr: UnsafePointer<UInt8>, _ byteLen: Int, _ rankIndex: Int) -> Void
+    ) {
+        guard wordCount > 0 else { return }
+        data.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.bindMemory(to: UInt8.self).baseAddress else { return }
+            for sb in startFoldedBytes {
+                guard let spans = firstByteAll[sb] else { continue }
+                let cap = min(spans.count, maxRankPerStart)
+                for rankIdx in 0..<cap {
+                    let packed = spans[rankIdx]
+                    let len = Int(packed & 0x3F)
+                    let offset = Int(packed >> 6)
+                    let lastFolded = Self.readLastFoldedChar(base: base, start: offset, end: offset + len)
+                    if endFoldedSet.contains(lastFolded) {
+                        visitor(base.advanced(by: offset), len, rankIdx)
+                    }
+                }
+            }
+        }
+    }
+
+    @inline(__always)
+    private static func readLastFoldedChar(base: UnsafePointer<UInt8>, start: Int, end: Int) -> UInt8 {
+        guard end > start else { return 0 }
+        let lastByte = base[end - 1]
+        if lastByte < 0x80 {
+            return (lastByte >= 0x41 && lastByte <= 0x5A) ? (lastByte + 32) : lastByte
+        }
+        guard end - 2 >= start else { return 0 }
+        var idx = end - 2
+        return readFoldedChar(base: base, index: &idx, end: end)
+    }
+
+    func containsExact(_ wordLower: String) -> Bool {
+        let utf8 = Array(wordLower.utf8)
+        guard utf8.count >= 2, utf8.count < 64 else { return false }
+        let folded = Array(TurkishPredictor.foldASCII(wordLower).utf8)
+        guard folded.count >= 2 else { return false }
+        let key = (UInt16(folded[0]) << 8) | UInt16(folded[1])
+        guard let spans = buckets[key] else { return false }
+
+        return data.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.bindMemory(to: UInt8.self).baseAddress else { return false }
+            let targetLen = utf8.count
+            for packed in spans {
+                let len = Int(packed & 0x3F)
+                guard len == targetLen else { continue }
+                let offset = Int(packed >> 6)
+                if memcmp(base.advanced(by: offset), utf8, targetLen) == 0 {
+                    return true
+                }
+            }
+            return false
+        }
+    }
+
+    func matchPrefix(prefixLower: String, foldedPrefix: String, limit: Int) -> (exact: [String], folded: [String]) {
+        guard wordCount > 0 else { return ([], []) }
+        let exactBytes = Array(prefixLower.utf8)
+        let foldedBytes = Array(foldedPrefix.utf8)
+        guard !foldedBytes.isEmpty else { return ([], []) }
+
+        let spans: [UInt32]
+        if foldedBytes.count == 1 {
+            spans = firstByteTop[foldedBytes[0]] ?? []
+        } else {
+            let key = (UInt16(foldedBytes[0]) << 8) | UInt16(foldedBytes[1])
+            spans = buckets[key] ?? []
+        }
+        guard !spans.isEmpty else { return ([], []) }
+
+        var exactOut: [String] = []
+        var foldedOut: [String] = []
+
+        data.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.bindMemory(to: UInt8.self).baseAddress else { return }
+            let exactLen = exactBytes.count
+
+            for packed in spans {
+                let len = Int(packed & 0x3F)
+                let offset = Int(packed >> 6)
+
+                // 1. Exact UTF-8 byte prefix check (excluding identical length so prefix completes to longer words)
+                if len > exactLen && memcmp(base.advanced(by: offset), exactBytes, exactLen) == 0 {
+                    if exactOut.count < limit,
+                       let str = String(bytes: UnsafeBufferPointer(start: base.advanced(by: offset), count: len), encoding: .utf8) {
+                        exactOut.append(str)
+                        if exactOut.count >= limit && foldedOut.count >= limit { break }
+                        continue
+                    }
+                }
+
+                // 2. Diacritic-insensitive folded byte prefix check ("gorusu" -> "görüşürüz")
+                if foldedOut.count < limit && foldedBytes.count >= 2 {
+                    if Self.matchesFoldedPrefix(base: base, start: offset, end: offset + len, foldedPrefix: foldedBytes) {
+                        if let str = String(bytes: UnsafeBufferPointer(start: base.advanced(by: offset), count: len), encoding: .utf8),
+                           str != prefixLower {
+                            foldedOut.append(str)
+                        }
+                    }
+                }
+            }
+        }
+
+        return (exactOut, foldedOut)
+    }
+
+    @inline(__always)
+    private static func readFoldedChar(base: UnsafePointer<UInt8>, index: inout Int, end: Int) -> UInt8 {
+        let b0 = base[index]
+        if b0 < 0x80 {
+            index += 1
+            return (b0 >= 0x41 && b0 <= 0x5A) ? (b0 + 32) : b0
+        }
+        guard index + 1 < end else {
+            index += 1
+            return 0
+        }
+        let b1 = base[index + 1]
+        index += 2
+        switch (b0, b1) {
+        case (0xC3, 0xA7), (0xC3, 0x87): return 0x63 // ç -> c
+        case (0xC4, 0x9F), (0xC4, 0x9E): return 0x67 // ğ -> g
+        case (0xC4, 0xB1), (0xC4, 0xB0): return 0x69 // ı/İ -> i
+        case (0xC3, 0xB6), (0xC3, 0x96): return 0x6F // ö -> o
+        case (0xC5, 0x9F), (0xC5, 0x9E): return 0x73 // ş -> s
+        case (0xC3, 0xBC), (0xC3, 0x9C): return 0x75 // ü -> u
+        case (0xC3, 0xA2), (0xC3, 0x82): return 0x61 // â -> a
+        case (0xC3, 0xAE), (0xC3, 0x8E): return 0x69 // î -> i
+        case (0xC3, 0xBB), (0xC3, 0x9B): return 0x75 // û -> u
+        default: return 0
+        }
+    }
+
+    @inline(__always)
+    private static func matchesFoldedPrefix(base: UnsafePointer<UInt8>, start: Int, end: Int, foldedPrefix: [UInt8]) -> Bool {
+        var idx = start
+        for expected in foldedPrefix {
+            guard idx < end else { return false }
+            let actual = readFoldedChar(base: base, index: &idx, end: end)
+            if actual != expected { return false }
+        }
+        return idx < end // Strictly longer than prefix (completion) or full word replacement
+    }
+}
+
+// MARK: - Hybrid 50,000-Word + 5,000-Word Personal Learning Turkish Predictor
+
+public final class TurkishPredictor {
+    public static let maxPersonalWords = 5_000
+    public static let maxPersonalBigramContexts = 3_000
+
+    private let store: ShadowKeyStore
+    private let corpus: MappedTurkishCorpus
+    private var memory = LearnedMemory()
+    private var cachedShortcuts: [TextShortcut] = []
+    private var cachedFreshOTP: String?
+    private var isDirty = false
+    private var unsavedTicks = 0
+
+    private var textReplacements: [(inputLower: String, output: String)] = []
+    private var contactWords: [(inputLower: String, output: String)] = []
+
+    #if canImport(UIKit)
+    private let textChecker = UITextChecker()
+    private let checkerLanguage: String
+    #endif
+
+    private static let sharedCorpus = MappedTurkishCorpus()
+
+    public init(store: ShadowKeyStore = .shared, corpusFileURL: URL? = nil) {
+        self.store = store
+        self.corpus = corpusFileURL.map { MappedTurkishCorpus(fileURL: $0) } ?? Self.sharedCorpus
+        #if canImport(UIKit)
+        let langs = UITextChecker.availableLanguages
+        self.checkerLanguage = langs.first(where: { $0.hasPrefix("tr") }) ?? "tr_TR"
+        #endif
+        reloadMemory()
+    }
+
+    public var loadedCorpusWordCount: Int { corpus.wordCount }
+    var internalCorpus: MappedTurkishCorpus { corpus }
+    var personalUnigramsSnapshot: [String: Int] { memory.unigrams }
+
+    public func reloadMemory() {
+        cachedShortcuts = store.loadShortcuts()
+        cachedFreshOTP = store.activeFreshOTP()
+        guard let data = store.loadLearnedData(),
+              let decoded = try? JSONDecoder().decode(LearnedMemory.self, from: data) else {
+            memory = LearnedMemory()
+            return
+        }
+        memory = decoded
+        memory.unigrams = memory.unigrams.filter { Self.isValidLearnableWord($0.key) }
+        for (k, v) in memory.bigrams {
+            let cleaned = v.filter { Self.isValidLearnableWord($0.key) }
+            if cleaned.isEmpty {
+                memory.bigrams.removeValue(forKey: k)
+            } else {
+                memory.bigrams[k] = cleaned
+            }
+        }
+    }
+
+    public func flushIfNeeded(force: Bool = false) {
+        guard isDirty else { return }
+        if !force && unsavedTicks < 3 { return }
+        trimMemoryIfNeeded()
+        if let data = try? JSONEncoder().encode(memory) {
+            store.saveLearnedData(data)
+            isDirty = false
+            unsavedTicks = 0
+        }
+    }
+
+    public func setSupplementaryEntries(_ pairs: [(String, String)]) {
+        var replacements: [(String, String)] = []
+        var contacts: [(String, String)] = []
+        for (rawIn, rawOut) in pairs {
+            let cleanIn = ShadowKeyText.lower(rawIn.trimmingCharacters(in: .whitespacesAndNewlines))
+            let cleanOut = rawOut.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleanIn.isEmpty, !cleanOut.isEmpty else { continue }
+            if cleanIn == ShadowKeyText.lower(cleanOut) {
+                contacts.append((cleanIn, cleanOut))
+            } else {
+                replacements.append((cleanIn, cleanOut))
+            }
+        }
+        self.textReplacements = replacements
+        self.contactWords = contacts
+    }
+
+    // MARK: - Context Tokenization
+
+    public static func parseContext(_ beforeInput: String?) -> ContextTokens {
+        guard let text = beforeInput, !text.isEmpty else {
+            return ContextTokens(previousWord: nil, currentPrefix: "", capitalizeSuggestion: true, allCapsSuggestion: false)
+        }
+
+        var idx = text.endIndex
+        while idx > text.startIndex {
+            let prev = text.index(before: idx)
+            let ch = text[prev]
+            if ch.isLetter || ch == "'" || ch == "’" {
+                idx = prev
+            } else {
+                break
+            }
+        }
+
+        let currentPrefix = String(text[idx..<text.endIndex])
+        let head = String(text[text.startIndex..<idx])
+
+        if !currentPrefix.isEmpty {
+            let firstUpper = currentPrefix.first.map {
+                String($0) == ShadowKeyText.upper(String($0)) && String($0) != ShadowKeyText.lower(String($0))
+            } ?? false
+            let allUpper = currentPrefix.count >= 2
+                && currentPrefix == ShadowKeyText.upper(currentPrefix)
+                && currentPrefix != ShadowKeyText.lower(currentPrefix)
+            let prevWord = extractLastWordBeforeBoundary(in: head)
+            return ContextTokens(
+                previousWord: prevWord,
+                currentPrefix: currentPrefix,
+                capitalizeSuggestion: firstUpper,
+                allCapsSuggestion: allUpper
+            )
+        } else {
+            let shouldCap = ShadowKeyText.shouldAutoCapitalize(before: text)
+            let prevWord = shouldCap ? nil : extractLastWordBeforeBoundary(in: text)
+            return ContextTokens(
+                previousWord: prevWord,
+                currentPrefix: "",
+                capitalizeSuggestion: shouldCap,
+                allCapsSuggestion: false
+            )
+        }
+    }
+
+    private static func extractLastWordBeforeBoundary(in text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, let lastChar = trimmed.last else { return nil }
+        if ".!?\n,;:)".contains(lastChar) { return nil }
+
+        let end = trimmed.endIndex
+        var start = end
+        while start > trimmed.startIndex {
+            let prev = trimmed.index(before: start)
+            let ch = trimmed[prev]
+            if ch.isLetter || ch == "'" || ch == "’" {
+                start = prev
+            } else {
+                break
+            }
+        }
+        let word = String(trimmed[start..<end])
+        return word.isEmpty ? nil : word
+    }
+
+    // MARK: - Shortcut Macro Helper (supports symbol-prefixed triggers like @@, /iban, /adr)
+
+    public static func extractTrailingToken(_ beforeInput: String?) -> String {
+        guard let text = beforeInput, !text.isEmpty else { return "" }
+        var idx = text.endIndex
+        while idx > text.startIndex {
+            let prev = text.index(before: idx)
+            if text[prev].isWhitespace { break }
+            idx = prev
+        }
+        return String(text[idx..<text.endIndex])
+    }
+
+    public func refreshClipboardOTP() {
+        cachedFreshOTP = store.activeFreshOTP()
+    }
+
+    public func consumeOTP(_ otp: String) {
+        store.markOTPConsumed(otp)
+        cachedFreshOTP = nil
+    }
+
+    public func exactMacroExpansion(beforeInput: String?) -> (triggerLength: Int, expansion: String)? {
+        let token = Self.extractTrailingToken(beforeInput)
+        guard !token.isEmpty else { return nil }
+        let tokenLow = ShadowKeyText.lower(token)
+        if let matched = cachedShortcuts.first(where: { ShadowKeyText.lower($0.trigger) == tokenLow }) {
+            return (token.count, matched.expansion)
+        }
+        return nil
+    }
+
+    // MARK: - Main 3-Slot Prediction API
+
+    public func predict(beforeInput: String?) -> [PredictionSlot] {
+        // 0. Check User Text Shortcut Macros first (works for "/iban", "@@", "mailim", etc.)
+        let trailingToken = Self.extractTrailingToken(beforeInput)
+        if !trailingToken.isEmpty && !cachedShortcuts.isEmpty {
+            let tokenLow = ShadowKeyText.lower(trailingToken)
+            let matchingShortcuts = cachedShortcuts.filter { sc in
+                let trigLow = ShadowKeyText.lower(sc.trigger)
+                return trigLow == tokenLow || (tokenLow.count >= 2 && trigLow.hasPrefix(tokenLow)) || (trigLow.hasPrefix("/") && trigLow.hasPrefix(tokenLow))
+            }
+            if let topMacro = matchingShortcuts.first {
+                let preview = Self.compactMacroPreview(topMacro.expansion)
+                let secondMacro = matchingShortcuts.count > 1 ? matchingShortcuts[1] : nil
+                let rightDisplay = secondMacro.map { Self.compactMacroPreview($0.expansion) } ?? ""
+                let rightInsertion = secondMacro.map { $0.expansion + " " } ?? ""
+                return [
+                    PredictionSlot(display: "\"\(trailingToken)\"", insertion: " ", replaceCount: 0, isLiteralKeep: true),
+                    PredictionSlot(display: "⚡ \(preview)", insertion: topMacro.expansion + " ", replaceCount: trailingToken.count, isPrimary: true),
+                    PredictionSlot(display: rightDisplay, insertion: rightInsertion, replaceCount: secondMacro == nil ? 0 : trailingToken.count)
+                ]
+            }
+        }
+
+        let ctx = Self.parseContext(beforeInput)
+
+        if ctx.currentPrefix.isEmpty {
+            let freshOTP = cachedFreshOTP
+
+            if ctx.previousWord == nil && (memory.bigrams["^"]?.isEmpty ?? true) {
+                if let otp = freshOTP {
+                    return [
+                        PredictionSlot(display: "Tamam", insertion: "Tamam ", replaceCount: 0),
+                        PredictionSlot(display: "🔑 \(otp)", insertion: otp, replaceCount: 0, isPrimary: true, consumedOTP: otp),
+                        PredictionSlot(display: "Ben", insertion: "Ben ", replaceCount: 0)
+                    ]
+                }
+                return [
+                    PredictionSlot(display: "Ben", insertion: "Ben ", replaceCount: 0),
+                    PredictionSlot(display: "Tamam", insertion: "Tamam ", replaceCount: 0, isPrimary: true),
+                    PredictionSlot(display: "Sen", insertion: "Sen ", replaceCount: 0)
+                ]
+            }
+
+            let rawNext = suggestNextWords(after: ctx.previousWord)
+            var pool: [String] = []
+            for word in rawNext {
+                let formatted = applyCase(word, capitalize: ctx.capitalizeSuggestion, allCaps: false)
+                if !formatted.isEmpty,
+                   !pool.contains(where: { ShadowKeyText.lower($0) == ShadowKeyText.lower(formatted) }) {
+                    pool.append(formatted)
+                }
+                if pool.count == 3 { break }
+            }
+
+            let fallbacks = ctx.previousWord == nil ? ["Tamam", "Ben", "Sen", "Selam"] : ["bir", "de", "mi", "ama"]
+            for fb in fallbacks where pool.count < 3 {
+                let formatted = applyCase(fb, capitalize: ctx.capitalizeSuggestion, allCaps: false)
+                if !pool.contains(where: { ShadowKeyText.lower($0) == ShadowKeyText.lower(formatted) }) {
+                    pool.append(formatted)
+                }
+            }
+
+            if let otp = freshOTP {
+                return [
+                    PredictionSlot(display: pool[0], insertion: pool[0] + " ", replaceCount: 0),
+                    PredictionSlot(display: "🔑 \(otp)", insertion: otp, replaceCount: 0, isPrimary: true, consumedOTP: otp),
+                    PredictionSlot(display: pool[1], insertion: pool[1] + " ", replaceCount: 0)
+                ]
+            }
+
+            return [
+                PredictionSlot(display: pool[1], insertion: pool[1] + " ", replaceCount: 0),
+                PredictionSlot(display: pool[0], insertion: pool[0] + " ", replaceCount: 0, isPrimary: true),
+                PredictionSlot(display: pool[2], insertion: pool[2] + " ", replaceCount: 0)
+            ]
+        }
+
+        let rawPrefix = ctx.currentPrefix
+        let prefixLower = ShadowKeyText.lower(rawPrefix)
+        let replaceLen = rawPrefix.count
+
+        let candidates = rankCompletions(prefixLower: prefixLower, rawPrefix: rawPrefix, previousWord: ctx.previousWord)
+            .map { applyCase($0, capitalize: ctx.capitalizeSuggestion, allCaps: ctx.allCapsSuggestion) }
+
+        let primary = candidates.first ?? rawPrefix
+        let secondary: String = {
+            if candidates.count >= 2 { return candidates[1] }
+            if let alt = siblingPreview(for: ShadowKeyText.lower(primary), excluding: prefixLower) {
+                return applyCase(alt, capitalize: ctx.capitalizeSuggestion, allCaps: ctx.allCapsSuggestion)
+            }
+            return ""
+        }()
+
+        let primaryLower = ShadowKeyText.lower(primary)
+        let isCorrection = primaryLower != prefixLower && !primaryLower.hasPrefix(prefixLower)
+        let literalDisplay = isCorrection ? "\"\(rawPrefix)\"" : rawPrefix
+
+        return [
+            PredictionSlot(display: literalDisplay, insertion: " ", replaceCount: 0, isPrimary: false, isLiteralKeep: true),
+            PredictionSlot(display: primary, insertion: primary + " ", replaceCount: replaceLen, isPrimary: true),
+            PredictionSlot(display: secondary, insertion: secondary.isEmpty ? "" : secondary + " ", replaceCount: secondary.isEmpty ? 0 : replaceLen, isPrimary: false)
+        ]
+    }
+
+    // MARK: - Multi-Stage 50,000-Word Ranking Engine
+
+    private func rankCompletions(prefixLower: String, rawPrefix: String, previousWord: String?) -> [String] {
+        var results: [String] = []
+        var seen = Set<String>()
+        let foldedPrefix = Self.foldASCII(prefixLower)
+
+        func appendUnique(_ word: String, allowSameAsPrefix: Bool = false) {
+            let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count >= 2 else { return }
+            let low = ShadowKeyText.lower(trimmed)
+            if !allowSameAsPrefix && low == prefixLower { return }
+            guard !seen.contains(low) else { return }
+            seen.insert(low)
+            results.append(trimmed)
+        }
+
+        // 1. Genuine iOS Text Replacements (where shortcut != phrase, e.g. "omw" -> "Geliyorum")
+        for pair in textReplacements where pair.inputLower == prefixLower || (prefixLower.count >= 2 && pair.inputLower.hasPrefix(prefixLower)) {
+            appendUnique(pair.output)
+            if results.count >= 3 { return results }
+        }
+
+        // 2. Direct SMS/WhatsApp Turkish Abbreviations
+        if let shorthands = Self.abbreviations[prefixLower] ?? Self.abbreviations[foldedPrefix] {
+            for s in shorthands { appendUnique(s) }
+            if results.count >= 2 { return results }
+        }
+
+        // 3. Vowel-Dropped & Spoken Turkish Verb Resolver ("hallediyrm" -> "hallediyorum", "yapıcam" -> "yapacağım")
+        for resolved in Self.resolveSpokenOrDroppedVerb(prefixLower) {
+            if isKnownOrValidTurkishWord(resolved) {
+                appendUnique(resolved)
+            }
+        }
+
+        // 4. Contextual Bigram Prefix Match
+        if let prev = previousWord {
+            let prevKey = ShadowKeyText.lower(prev)
+            if let userNext = memory.bigrams[prevKey] {
+                for (w, _) in userNext.sorted(by: { $0.value > $1.value }) {
+                    if w.hasPrefix(prefixLower) || Self.foldASCII(w).hasPrefix(foldedPrefix) {
+                        appendUnique(w)
+                    }
+                }
+            }
+            if let coreNext = Self.coreBigrams[prevKey] {
+                for w in coreNext where w.hasPrefix(prefixLower) || Self.foldASCII(w).hasPrefix(foldedPrefix) {
+                    appendUnique(w)
+                }
+            }
+        }
+
+        // 5. 5,000-Word Personal Learned Pool
+        let userSorted = memory.unigrams.sorted { $0.value > $1.value }
+        for (w, _) in userSorted where w.hasPrefix(prefixLower) {
+            appendUnique(w)
+            if results.count >= 3 { break }
+        }
+
+        // 6. 50,000-Word Memory-Mapped Frequency Corpus (2-char bucket lookup: <0.05 ms!)
+        let corpusMatches = corpus.matchPrefix(prefixLower: prefixLower, foldedPrefix: foldedPrefix, limit: 4)
+        for w in corpusMatches.exact {
+            appendUnique(w)
+            if results.count >= 3 { break }
+        }
+        if results.count < 3 {
+            for w in corpusMatches.folded {
+                appendUnique(w)
+                if results.count >= 3 { break }
+            }
+        }
+
+        // If user already typed an exact complete 50k word with no longer extensions, preserve it cleanly
+        if results.isEmpty && corpus.containsExact(prefixLower) {
+            appendUnique(prefixLower, allowSameAsPrefix: true)
+        }
+
+        // 6b. Phonebook Contact names ONLY as fallback or when typing >=3 chars with uppercase initial (never hijack "b", "gü", "m"!)
+        if results.count < 3 && rawPrefix.count >= 3 {
+            for pair in contactWords where pair.inputLower.hasPrefix(prefixLower) {
+                appendUnique(ShadowKeyText.lower(pair.output))
+                if results.count >= 3 { break }
+            }
+        }
+
+        #if canImport(UIKit)
+        // 7. Only invoke UITextChecker when our 50k mmap corpus found 0 matches (avoids 25ms main-thread morphology stalls during fast typing!)
+        if results.isEmpty && rawPrefix.count >= 3 {
+            let ns = rawPrefix as NSString
+            let range = NSRange(location: 0, length: ns.length)
+            let miss = textChecker.rangeOfMisspelledWord(in: rawPrefix, range: range, startingAt: 0, wrap: false, language: checkerLanguage)
+            if miss.location != NSNotFound,
+               let guesses = textChecker.guesses(forWordRange: range, in: rawPrefix, language: checkerLanguage) {
+                for g in guesses.prefix(3) {
+                    appendUnique(g)
+                    if results.count >= 2 { break }
+                }
+            }
+        }
+        #endif
+
+        return results
+    }
+
+    private func isKnownOrValidTurkishWord(_ word: String) -> Bool {
+        let low = ShadowKeyText.lower(word)
+        if corpus.containsExact(low) { return true }
+        #if canImport(UIKit)
+        let ns = low as NSString
+        let miss = textChecker.rangeOfMisspelledWord(
+            in: low,
+            range: NSRange(location: 0, length: ns.length),
+            startingAt: 0,
+            wrap: false,
+            language: checkerLanguage
+        )
+        return miss.location == NSNotFound
+        #else
+        return true
+        #endif
+    }
+
+    private func siblingPreview(for primaryLower: String, excluding prefixLower: String) -> String? {
+        guard primaryLower.count >= 4 else { return nil }
+        let stemLen = min(5, max(3, primaryLower.count - 2))
+        let stem = String(primaryLower.prefix(stemLen))
+        let matches = corpus.matchPrefix(prefixLower: stem, foldedPrefix: Self.foldASCII(stem), limit: 4)
+        for m in (matches.exact + matches.folded) where m != primaryLower && m != prefixLower {
+            return m
+        }
+        return nil
+    }
+
+    private func suggestNextWords(after previousWord: String?) -> [String] {
+        var results: [String] = []
+        var seen = Set<String>()
+
+        func appendUnique(_ w: String) {
+            let trimmed = w.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count >= 2 else { return }
+            let low = ShadowKeyText.lower(trimmed)
+            guard !seen.contains(low) else { return }
+            seen.insert(low)
+            results.append(trimmed)
+        }
+
+        let key = previousWord.map { ShadowKeyText.lower($0) } ?? "^"
+
+        if let learned = memory.bigrams[key] {
+            for (word, _) in learned.sorted(by: { $0.value > $1.value }).prefix(3) {
+                appendUnique(word)
+            }
+        }
+
+        if let core = Self.coreBigrams[key] ?? Self.coreBigrams[Self.foldASCII(key)] {
+            for w in core {
+                appendUnique(w)
+                if results.count >= 3 { return results }
+            }
+        }
+
+        let connectors = (key == "^")
+            ? ["Tamam", "Ben", "Sen", "Selam"]
+            : ["bir", "de", "mi", "ama", "için", "var"]
+        for c in connectors {
+            appendUnique(c)
+            if results.count >= 3 { break }
+        }
+        return results
+    }
+
+    // MARK: - 5,000-Word Personal Learning Engine
+
+    public func recordWord(_ rawWord: String, previousWord: String?, boost: Int = 1, teachSystemChecker: Bool = false) {
+        let trimmed = rawWord.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.isValidLearnableWord(trimmed) else { return }
+
+        let wordLower = ShadowKeyText.lower(trimmed)
+        memory.unigrams[wordLower, default: 0] += boost
+
+        let prevKey = previousWord.flatMap { Self.isValidLearnableWord($0) ? ShadowKeyText.lower($0) : nil } ?? "^"
+        var followers = memory.bigrams[prevKey] ?? [:]
+        followers[wordLower, default: 0] += boost
+        memory.bigrams[prevKey] = followers
+
+        #if canImport(UIKit)
+        if teachSystemChecker && !UITextChecker.hasLearnedWord(trimmed) {
+            UITextChecker.learnWord(trimmed)
+        }
+        #endif
+
+        isDirty = true
+        unsavedTicks += 1
+        flushIfNeeded(force: false)
+    }
+
+    public func recordCompletedBeforeSpace(_ contextBeforeSpace: String?) {
+        guard let ctx = contextBeforeSpace, !ctx.isEmpty else { return }
+        let parsed = Self.parseContext(ctx)
+        guard !parsed.currentPrefix.isEmpty else { return }
+        recordWord(parsed.currentPrefix, previousWord: parsed.previousWord)
+    }
+
+    private static func isValidLearnableWord(_ word: String) -> Bool {
+        guard (2...28).contains(word.count) else { return false }
+        if word.contains("@") || word.contains("/") || word.contains(".") || word.contains(" ") { return false }
+        var letterCount = 0
+        for ch in word {
+            if ch.isNumber { return false }
+            if ch.isLetter { letterCount += 1 }
+        }
+        return letterCount >= 2
+    }
+
+    private func trimMemoryIfNeeded() {
+        if memory.unigrams.count > Self.maxPersonalWords {
+            let keepCount = Self.maxPersonalWords - 400
+            let top = memory.unigrams.sorted { $0.value > $1.value }.prefix(keepCount)
+            memory.unigrams = Dictionary(uniqueKeysWithValues: top.map { ($0.key, $0.value) })
+        }
+        if memory.bigrams.count > Self.maxPersonalBigramContexts {
+            let keepKeys = Self.maxPersonalBigramContexts - 300
+            let topKeys = memory.bigrams.sorted {
+                $0.value.values.reduce(0, +) > $1.value.values.reduce(0, +)
+            }.prefix(keepKeys)
+            memory.bigrams = Dictionary(uniqueKeysWithValues: topKeys.map { ($0.key, $0.value) })
+        }
+        for (k, followers) in memory.bigrams where followers.count > 8 {
+            let topF = followers.sorted { $0.value > $1.value }.prefix(8)
+            memory.bigrams[k] = Dictionary(uniqueKeysWithValues: topF.map { ($0.key, $0.value) })
+        }
+    }
+
+    // MARK: - Case & Phonetic Helpers
+
+    private func applyCase(_ word: String, capitalize: Bool, allCaps: Bool) -> String {
+        guard !word.isEmpty else { return word }
+        if allCaps { return ShadowKeyText.upper(word) }
+        if capitalize {
+            let first = String(word.prefix(1))
+            let rest = String(word.dropFirst())
+            return ShadowKeyText.upper(first) + rest
+        }
+        return word
+    }
+
+    private static func compactMacroPreview(_ text: String) -> String {
+        let single = text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return single.count > 15 ? String(single.prefix(14)) + "…" : single
+    }
+
+    public static func foldASCII(_ text: String) -> String {
+        var out = String.UnicodeScalarView()
+        out.reserveCapacity(text.unicodeScalars.count)
+        for ch in ShadowKeyText.lower(text) {
+            switch ch {
+            case "ç": out.append("c")
+            case "ğ": out.append("g")
+            case "ı": out.append("i")
+            case "ö": out.append("o")
+            case "ş": out.append("s")
+            case "ü": out.append("u")
+            case "â": out.append("a")
+            case "î": out.append("i")
+            case "û": out.append("u")
+            default:
+                for sc in ch.unicodeScalars { out.append(sc) }
+            }
+        }
+        return String(out)
+    }
+
+    // MARK: - Spoken & Vowel-Dropped Turkish Verb Resolver
+
+    private static func resolveSpokenOrDroppedVerb(_ wordLower: String) -> [String] {
+        var candidates: [String] = []
+
+        func fourWayVowel(for stem: String) -> String {
+            guard let v = stem.last(where: { "aeıioöuü".contains($0) }) else { return "i" }
+            switch v {
+            case "a", "ı": return "ı"
+            case "e", "i": return "i"
+            case "o", "u": return "u"
+            case "ö", "ü": return "ü"
+            default: return "i"
+            }
+        }
+
+        func twoWayFront(for stem: String) -> Bool {
+            guard let v = stem.last(where: { "aeıioöuü".contains($0) }) else { return true }
+            return "eiöü".contains(v)
+        }
+
+        let yorumEndings = ["iyrm", "ıyrm", "uyrm", "üyrm", "iyom", "ıyom", "uyom", "üyom", "yrm", "yom"]
+        for ending in yorumEndings where wordLower.count > ending.count + 1 && wordLower.hasSuffix(ending) {
+            let rawStem = String(wordLower.dropLast(ending.count))
+            for stem in candidateTurkishStems(rawStem) {
+                let iv = fourWayVowel(for: stem)
+                let base = stemEndsWithVowel(stem) ? String(stem.dropLast()) : stem
+                let v2 = fourWayVowel(for: base.isEmpty ? stem : base)
+                candidates.append(base + v2 + "yorum")
+                candidates.append(stem + (twoWayFront(for: stem) ? "eyim" : "ayım"))
+                candidates.append(base + iv + "yor")
+            }
+            break
+        }
+
+        let yorsunEndings = ["iyrsn", "ıyrsn", "uyrsn", "üyrsn", "iyosun", "ıyosun", "uyosun", "üyosun", "yrsn", "iyon", "ıyon", "uyon", "üyon"]
+        for ending in yorsunEndings where wordLower.count > ending.count + 1 && wordLower.hasSuffix(ending) {
+            let rawStem = String(wordLower.dropLast(ending.count))
+            for stem in candidateTurkishStems(rawStem) {
+                let base = stemEndsWithVowel(stem) ? String(stem.dropLast()) : stem
+                let iv = fourWayVowel(for: base.isEmpty ? stem : base)
+                candidates.append(base + iv + "yorsun")
+            }
+            break
+        }
+
+        let yoruzEndings = ["iyrz", "ıyrz", "uyrz", "üyrz", "yrz", "iyoz", "ıyoz", "uyoz", "üyoz"]
+        for ending in yoruzEndings where wordLower.count > ending.count + 1 && wordLower.hasSuffix(ending) {
+            let rawStem = String(wordLower.dropLast(ending.count))
+            for stem in candidateTurkishStems(rawStem) {
+                let base = stemEndsWithVowel(stem) ? String(stem.dropLast()) : stem
+                let iv = fourWayVowel(for: base.isEmpty ? stem : base)
+                candidates.append(base + iv + "yoruz")
+            }
+            break
+        }
+
+        let yorEndings = ["iyr", "ıyr", "uyr", "üyr"]
+        for ending in yorEndings where wordLower.count > ending.count + 1 && wordLower.hasSuffix(ending) {
+            let rawStem = String(wordLower.dropLast(ending.count))
+            for stem in candidateTurkishStems(rawStem) {
+                let base = stemEndsWithVowel(stem) ? String(stem.dropLast()) : stem
+                let iv = fourWayVowel(for: base.isEmpty ? stem : base)
+                candidates.append(base + iv + "yor")
+                candidates.append(base + iv + "yorum")
+            }
+            break
+        }
+
+        let futureEndings = ["icem", "ıcam", "ucam", "ücem", "ecem", "acam", "cem", "cam"]
+        for ending in futureEndings where wordLower.count > ending.count + 1 && wordLower.hasSuffix(ending) {
+            let rawStem = String(wordLower.dropLast(ending.count))
+            for stem in candidateTurkishStems(rawStem) {
+                let front = twoWayFront(for: stem)
+                let buffer = stemEndsWithVowel(stem) ? "y" : ""
+                candidates.append(stem + buffer + (front ? "eceğim" : "acağım"))
+                candidates.append(stem + buffer + (front ? "ecek" : "acak"))
+            }
+            break
+        }
+
+        return candidates
+    }
+
+    private static func stemEndsWithVowel(_ s: String) -> Bool {
+        guard let last = s.last else { return false }
+        return "aeıioöuü".contains(last)
+    }
+
+    private static let commonVerbSoftStems: [String: String] = [
+        "halled": "halled", "hallet": "halled", "gel": "gel", "gid": "gid", "git": "gid",
+        "yap": "yap", "bak": "bak", "bil": "bil", "gor": "gör", "gorus": "görüş",
+        "calis": "çalış", "konus": "konuş", "dusun": "düşün", "ogren": "öğren", "ode": "öde",
+        "gonder": "gönder", "gotur": "götür", "cik": "çık", "ac": "aç", "sec": "seç",
+        "gec": "geç", "don": "dön", "cek": "çek", "birak": "bırak", "hazirla": "hazırla",
+        "yukle": "yükle", "degistir": "değiştir", "duzenle": "düzenle", "paylas": "paylaş",
+        "katil": "katıl", "ayril": "ayrıl", "bulus": "buluş", "yetis": "yetiş", "uzul": "üzül",
+        "guven": "güven", "kayded": "kayded", "kaydet": "kayded", "bekl": "bekle", "ist": "iste",
+        "soyl": "söyle", "soyle": "söyle", "basl": "başla", "basla": "başla", "anl": "anla"
+    ]
+
+    private static func candidateTurkishStems(_ raw: String) -> [String] {
+        var out = [raw]
+        let folded = foldASCII(raw)
+        if let mapped = commonVerbSoftStems[folded], !out.contains(mapped) {
+            out.insert(mapped, at: 0)
+        }
+        return out
+    }
+
+    // MARK: - Everyday Abbreviations & Bigrams
+
+    private static let abbreviations: [String: [String]] = [
+        "slm": ["selam", "selamlar"],
+        "mrb": ["merhaba", "merhabalar"],
+        "nbr": ["ne haber", "nasılsın"],
+        "nsl": ["nasıl", "nasılsın"],
+        "nslsn": ["nasılsın", "nasılsınız"],
+        "naslsn": ["nasılsın", "nasılsınız"],
+        "nasilsin": ["nasılsın", "nasılsınız"],
+        "tmm": ["tamam", "tamamdır"],
+        "tm": ["tamam", "tamamdır"],
+        "tmmdr": ["tamamdır", "tamam"],
+        "tsk": ["teşekkürler", "teşekkür ederim"],
+        "tsklr": ["teşekkürler", "teşekkür ederim"],
+        "eyv": ["eyvallah", "sağol"],
+        "eyw": ["eyvallah", "sağol"],
+        "grsrz": ["görüşürüz", "görüşelim"],
+        "grs": ["görüşürüz", "görüşelim"],
+        "ins": ["inşallah", "umarım"],
+        "inslh": ["inşallah", "umarım"],
+        "msj": ["mesaj", "mesajı"],
+        "knk": ["kanka", "kankam"],
+        "hg": ["hoş geldin", "hoş geldiniz"],
+        "hb": ["hoş bulduk", "haber"],
+        "ig": ["iyi geceler", "ilgili"],
+        "kg": ["kolay gelsin", "kardeşim"],
+        "aeo": ["Allaha emanet ol"],
+        "evt": ["evet", "elbette"],
+        "hyr": ["hayır", "hayırlısı"],
+        "bisi": ["bir şey", "birisi"],
+        "bisey": ["bir şey", "bir şeyler"],
+        "fln": ["falan", "filan"],
+        "ztn": ["zaten", "zaman"],
+        "bnc": ["bence", "bunu"],
+        "glba": ["galiba", "güzel"],
+        "hrld": ["herhalde", "harika"],
+        "krdsm": ["kardeşim", "kusura"],
+        "arkdslr": ["arkadaşlar", "arkadaş"],
+        "dk": ["dakika", "direkt"],
+        "sn": ["saniye", "sen"],
+        "tlf": ["telefon", "taraf"],
+        "pc": ["bilgisayar", "parça"],
+        "napiyon": ["ne yapıyorsun", "nasılsın"],
+        "napıyosun": ["ne yapıyorsun", "nasılsın"],
+        "napiyosun": ["ne yapıyorsun", "nasılsın"]
+    ]
+
+    private static let coreBigrams: [String: [String]] = [
+        "^": ["tamam", "ben", "sen"],
+        "iyi": ["geceler", "akşamlar", "günler", "ki", "çalışmalar", "misin"],
+        "kolay": ["gelsin", "değil", "olsun"],
+        "çok": ["güzel", "iyi", "teşekkürler", "sağol"],
+        "ne": ["yapıyorsun", "zaman", "oldu", "var", "kadar", "dersin"],
+        "nasıl": ["gidiyor", "oldu", "yani", "bir"],
+        "selam": ["kanka", "nasılsın", "abi", "canım"],
+        "merhaba": ["nasılsınız", "arkadaşlar", "efendim"],
+        "tamam": ["kanka", "o", "zaman", "hallediyorum", "olur"],
+        "ben": ["de", "şimdi", "geliyorum", "sana", "hallediyorum"],
+        "sen": ["de", "ne", "nasılsın", "misin"],
+        "bir": ["şey", "az", "daha", "dakika", "bakayım"],
+        "biraz": ["sonra", "bekle", "daha"],
+        "haber": ["ver", "var", "ederim", "bekliyorum"],
+        "teşekkür": ["ederim", "ediyorum"],
+        "allah": ["razı", "korusun", "emanet"],
+        "eline": ["sağlık", "koluna"],
+        "afiyet": ["olsun", "şeker"],
+        "geçmiş": ["olsun", "zaman"],
+        "hayırlı": ["olsun", "işler", "geceler", "cumalar"],
+        "kusura": ["bakma", "bakmayın"],
+        "gerek": ["yok", "var", "kalmadı"],
+        "o": ["zaman", "kadar", "yüzden"],
+        "bu": ["arada", "kadar", "akşam", "gün", "konuda"],
+        "şu": ["an", "anda", "işi"],
+        "yarın": ["sabah", "akşam", "görüşürüz"],
+        "akşam": ["görüşürüz", "müsait", "konuşuruz"],
+        "müsait": ["misin", "olunca", "değilim"],
+        "nerede": ["kaldın", "buluşalım", "oldun"],
+        "kaçta": ["geleceksin", "çıkarız", "başlıyor"],
+        "sağ": ["ol", "olun", "salim"],
+        "rica": ["ederim", "ediyorum"],
+        "hoş": ["geldin", "bulduk", "geldiniz"]
+    ]
+}

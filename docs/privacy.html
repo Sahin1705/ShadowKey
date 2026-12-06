@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NumBoard — Gizlilik Politikası / Privacy Policy</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f5f7;
+      --card: #ffffff;
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --accent: #0071e3;
+      --border: rgba(0,0,0,0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000000;
+        --card: #1c1c1e;
+        --text: #f5f5f7;
+        --muted: #98989d;
+        --accent: #2997ff;
+        --border: rgba(255,255,255,0.1);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 32px 16px 64px;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      margin-bottom: 20px;
+    }
+    h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -0.02em; }
+    h2 { font-size: 20px; margin: 22px 0 8px; }
+    p, li { color: var(--text); font-size: 16px; }
+    .muted { color: var(--muted); font-size: 14px; }
+    .badge {
+      display: inline-block;
+      background: rgba(48, 209, 88, 0.16);
+      color: #28cd41;
+      font-weight: 600;
+      font-size: 13px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    nav { margin-bottom: 16px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav><a href="index.html">← NumBoard Ana Sayfa</a> · <a href="support.html">Destek / Support</a></nav>
+
+    <div class="card">
+      <span class="badge">%100 Cihaz İçi Gizlilik • Zero Data Collection</span>
+      <h1>NumBoard Gizlilik Politikası</h1>
+      <p class="muted">Son Güncelleme: 6 Aralık 2026 · Uygulama: NumBoard (com.sahin.shadowkey)</p>
+
+      <h2>1. Sıfır Veri Toplama</h2>
+      <p>NumBoard hiçbir kişisel veriyi, klavye vuruşunu, yazdığınız metinleri, kopyaladığınız pano kayıtlarını, konum veya kimlik bilgilerini <strong>toplamaz, kaydetmez, sunucuya iletmez ve üçüncü taraflarla paylaşmaz.</strong></p>
+
+      <h2>2. İnternet İzni ve Takip Yazılımı Yoktur</h2>
+      <p>Uygulama ve klavye eklentisi hiçbir ağ bağlantısı kurmaz; reklam, analitik veya kullanıcı izleme (tracking) kütüphanesi içermez.</p>
+
+      <h2>3. "Tam Erişim" (Allow Full Access) İzni</h2>
+      <p>iOS kuralları gereği özel klavyelerde tuş titreşimi (haptic), tuş sesi ve ana uygulama ile klavye arasındaki yerel pano/kısayol paylaşımı için Tam Erişim izni gerekir. Tüm ayarlarınız, kısayollarınız ve pano geçmişiniz yalnızca kendi iPhone'unuzdaki güvenli uygulama grubunda (<code>group.com.sahin.shadowkey</code>) saklanır.</p>
+
+      <h2>4. Verilerin Silinmesi</h2>
+      <p>Kayıtlı pano metinlerini, kısayolları ve öğrenilen kelime hafızasını dilediğiniz an uygulama içinden tek dokunuşla silebilirsiniz. Uygulamayı sildiğinizde tüm yerel veriler cihazınızdan kalıcı olarak kaldırılır.</p>
+    </div>
+
+    <div class="card" lang="en">
+      <h1>Privacy Policy (English)</h1>
+      <p class="muted">Last Updated: December 6, 2026</p>
+
+      <h2>1. Zero Data Collected</h2>
+      <p>NumBoard operates 100% offline on your iPhone. We <strong>do not collect, transmit, store, log, or share</strong> any keystrokes, typed text, clipboard contents, personal identifiers, or usage analytics.</p>
+
+      <h2>2. No Network Access or Third-Party SDKs</h2>
+      <p>Neither the host app nor the keyboard extension makes network requests or includes any third-party analytics, advertising, or tracking SDKs.</p>
+
+      <h2>3. Why "Allow Full Access" Is Used</h2>
+      <p>iOS requires Full Access solely so the keyboard extension can play haptic/sound feedback and read your local preferences, text shortcuts, and clipboard snippets stored inside the on-device App Group container (<code>group.com.sahin.shadowkey</code>). Core typing works even without Full Access.</p>
+
+      <h2>4. Contact &amp; Support</h2>
+      <p>Questions or feedback: <a href="https://github.com/Sahin1705/ShadowKey/issues">github.com/Sahin1705/ShadowKey/issues</a></p>
+    </div>
+  </div>
+</body>
+</html>

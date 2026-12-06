@@ -1,0 +1,2656 @@
+import UIKit
+
+public final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
+    public var enableInputClicksWhenVisible: Bool { settings.keyClickSound }
+
+    private enum Page {
+        case letters
+        case symbols1
+        case symbols2
+    }
+
+    private enum ShiftMode {
+        case lower
+        case shifted
+        case capsLock
+    }
+
+    struct Palette {
+        let isLight: Bool
+        let usesSystemGlassPlatter: Bool
+        let canvas: UIColor
+        let drawerBackground: UIColor
+        let keyNormal: UIColor
+        let keyPressed: UIColor
+        let keySpecial: UIColor
+        let keyBorderWidth: CGFloat
+        let keyBorderColor: CGColor
+        let keyShadowOpacity: Float
+        let textPrimary: UIColor
+        let textSecondary: UIColor
+        let dividerColor: UIColor
+        let pillBackground: UIColor
+        let pillHighlighted: UIColor
+        let actionBlue: UIColor
+
+        static func make(for theme: KeyboardTheme, systemDark: Bool = true) -> Palette {
+            let resolved: KeyboardTheme = (theme == .iosAuto) ? (systemDark ? .iosDark : .iosLight) : theme
+            switch resolved {
+            case .iosDark, .iosAuto:
+                // alpha=0.02 keeps 100% identical Liquid Glass look while preventing iOS BackBoardd from dropping touches in inter-key gaps!
+                return Palette(
+                    isLight: false,
+                    usesSystemGlassPlatter: true,
+                    canvas: UIColor(white: 0.18, alpha: 0.02),
+                    drawerBackground: UIColor(white: 0.14, alpha: 0.96),
+                    keyNormal: UIColor(white: 1.0, alpha: 0.205),
+                    keyPressed: UIColor(white: 1.0, alpha: 0.36),
+                    keySpecial: UIColor(white: 1.0, alpha: 0.205),
+                    keyBorderWidth: 0,
+                    keyBorderColor: UIColor.clear.cgColor,
+                    keyShadowOpacity: 0,
+                    textPrimary: .white,
+                    textSecondary: UIColor(white: 1.0, alpha: 0.65),
+                    dividerColor: UIColor(white: 1.0, alpha: 0.12),
+                    pillBackground: UIColor(white: 1.0, alpha: 0.16),
+                    pillHighlighted: UIColor(white: 1.0, alpha: 0.30),
+                    actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
+                )
+            case .iosLight:
+                // alpha=0.02 keeps 100% identical Liquid Glass look while preventing iOS BackBoardd from dropping touches in inter-key gaps!
+                return Palette(
+                    isLight: true,
+                    usesSystemGlassPlatter: true,
+                    canvas: UIColor(white: 0.85, alpha: 0.02),
+                    drawerBackground: UIColor(white: 0.93, alpha: 0.97),
+                    keyNormal: UIColor(white: 1.0, alpha: 0.88),
+                    keyPressed: UIColor(white: 0.82, alpha: 0.92),
+                    keySpecial: UIColor(white: 0.72, alpha: 0.55),
+                    keyBorderWidth: 0,
+                    keyBorderColor: UIColor.clear.cgColor,
+                    keyShadowOpacity: 0.14,
+                    textPrimary: .black,
+                    textSecondary: UIColor(white: 0.0, alpha: 0.58),
+                    dividerColor: UIColor(white: 0.0, alpha: 0.12),
+                    pillBackground: UIColor(white: 0.0, alpha: 0.08),
+                    pillHighlighted: UIColor(white: 0.0, alpha: 0.18),
+                    actionBlue: UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1)
+                )
+            case .pureOLED:
+                return Palette(
+                    isLight: false,
+                    usesSystemGlassPlatter: false,
+                    canvas: .black,
+                    drawerBackground: .black,
+                    keyNormal: UIColor(white: 0.135, alpha: 1),
+                    keyPressed: UIColor(white: 0.26, alpha: 1),
+                    keySpecial: UIColor(white: 0.135, alpha: 1),
+                    keyBorderWidth: 0,
+                    keyBorderColor: UIColor.clear.cgColor,
+                    keyShadowOpacity: 0,
+                    textPrimary: .white,
+                    textSecondary: UIColor(white: 0.66, alpha: 1),
+                    dividerColor: UIColor(white: 0.20, alpha: 1),
+                    pillBackground: UIColor(white: 0.13, alpha: 1),
+                    pillHighlighted: UIColor(white: 0.25, alpha: 1),
+                    actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
+                )
+            case .minimalOLED:
+                return Palette(
+                    isLight: false,
+                    usesSystemGlassPlatter: false,
+                    canvas: .black,
+                    drawerBackground: .black,
+                    keyNormal: .black,
+                    keyPressed: UIColor(white: 0.18, alpha: 1),
+                    keySpecial: .black,
+                    keyBorderWidth: 0,
+                    keyBorderColor: UIColor.clear.cgColor,
+                    keyShadowOpacity: 0,
+                    textPrimary: UIColor(white: 0.96, alpha: 1),
+                    textSecondary: UIColor(white: 0.60, alpha: 1),
+                    dividerColor: UIColor(white: 0.15, alpha: 1),
+                    pillBackground: UIColor(white: 0.10, alpha: 1),
+                    pillHighlighted: UIColor(white: 0.22, alpha: 1),
+                    actionBlue: UIColor(white: 0.20, alpha: 1)
+                )
+            case .softGraphite:
+                return Palette(
+                    isLight: false,
+                    usesSystemGlassPlatter: false,
+                    canvas: UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1),
+                    drawerBackground: UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1),
+                    keyNormal: UIColor(white: 0.22, alpha: 1),
+                    keyPressed: UIColor(white: 0.34, alpha: 1),
+                    keySpecial: UIColor(white: 0.22, alpha: 1),
+                    keyBorderWidth: 0,
+                    keyBorderColor: UIColor.clear.cgColor,
+                    keyShadowOpacity: 0,
+                    textPrimary: .white,
+                    textSecondary: UIColor(white: 0.70, alpha: 1),
+                    dividerColor: UIColor(white: 0.24, alpha: 1),
+                    pillBackground: UIColor(white: 0.18, alpha: 1),
+                    pillHighlighted: UIColor(white: 0.30, alpha: 1),
+                    actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
+                )
+            }
+        }
+    }
+
+    private let store = ShadowKeyStore.shared
+    private lazy var predictor = TurkishPredictor(store: store)
+    private let swipeDecoder = TurkishSwipeDecoder()
+    private var settings = ShadowKeySettings()
+    private var palette = Palette.make(for: .pureOLED)
+
+    private var page: Page = .letters
+    private var shiftMode: ShiftMode = .shifted
+    private var isShowingClipboard = false
+    private var activeSlots: [PredictionSlot] = []
+    private var middlePredictionSlot: PredictionSlot?
+    private var rightPredictionSlot: PredictionSlot?
+    private var pendingSwipeAlternates: [PredictionSlot]?
+    private var lastCommittedSwipeWord: String?
+    private var lastCaseCycledText: String?
+    private var lastSimulatedContext: (text: String, timestamp: TimeInterval)?
+    private var isManualShiftActive = false
+    private var didJustInsertDoubleSpacePeriod = false
+
+    // One-Handed Mode Sidebar Controls
+    private let oneHandSidebar = UIView()
+    private let oneHandExpandControl = PillActionControl()
+    private let oneHandSwapControl = PillActionControl()
+
+    private let canvasView = PassthroughTopView()
+    private var canvasHeightConstraint: NSLayoutConstraint?
+
+    // 1:1 iOS 27 Top Predictive-Style 3-Column Bar (Slot 1 | Slot 2 | Pano)
+    private let topBar = PassthroughTopView()
+    private let slot1Control = TopSlotControl()
+    private let slot2Control = TopSlotControl()
+    private let slot3PanoControl = TopSlotControl()
+    private let divider1 = UIView()
+    private let divider2 = UIView()
+
+    // Keyboard & Clipboard Containers
+    private let keyGridContainer = TouchForwardingGridView()
+    private let clipboardPanel = ClipboardPanelView()
+
+    // Reusable Key Controls
+    private var numberButtons: [KeyControl] = []
+    private var row1Buttons: [KeyControl] = []
+    private var row2Buttons: [KeyControl] = []
+    private var row3CharButtons: [KeyControl] = []
+
+    private let shiftOrSecondaryButton = KeyControl(kind: .special)
+    private let deleteButton = KeyControl(kind: .special)
+    private let modeButton = KeyControl(kind: .special)
+    private let secondBottomButton = KeyControl(kind: .special) // Exact slot of Emoji in Apple keyboard -> opens Pano / Globe
+    private let spaceButton = KeyControl(kind: .space)
+    private let spaceCornerBadge = UILabel()
+    private let returnButton = KeyControl(kind: .returnKey)
+
+    private let keyCallout = KeyCalloutView()
+    private let swipeTrailView = SwipeTrailView()
+
+    // Direct 240Hz Per-UITouch Multi-Touch & Glide State (zero UIPanGestureRecognizer conflicts)
+    private struct ActiveCharTouch {
+        let id: ObjectIdentifier
+        let button: KeyControl
+        let startPoint: CGPoint
+        let startTime: TimeInterval
+        var pathLength: CGFloat
+        var lastPoint: CGPoint
+        let startedOnLetterRow: Bool
+    }
+    private var trackedCharTouches: [ObjectIdentifier: ActiveCharTouch] = [:]
+    private var charTouchOrder: [ObjectIdentifier] = []
+    private var multiTouchInCurrentBurst = false
+
+    private var isGlideActive = false
+    private var glideTouchID: ObjectIdentifier?
+    private var glideOriginButton: KeyControl?
+    private var glideStartTime: TimeInterval = 0
+    private var glidePoints: [CGPoint] = []
+    private var predictionWorkItem: DispatchWorkItem?
+
+    // Timers & Gestures
+    private var deleteTimer: Timer?
+    private var deleteRepeatTicks = 0
+    private var isDeleteWordScrub = false
+    private var deleteScrubConsumedX: CGFloat = 0
+
+    private var longPressTimer: Timer?
+    private var isLongPressSymbolActive = false
+
+    private var lastShiftTapTime: TimeInterval = 0
+    private var lastSpaceTapTime: TimeInterval = 0
+    private var spaceTouchDownTime: TimeInterval = 0
+
+    private var isTrackpadMode = false
+    private var trackpadAccumulatedX: CGFloat = 0
+    private var currentKeyPitch: CGFloat = 33.0
+
+    // 123 Spring-Loaded Hold-and-Slide Symbol Picker State
+    private var isModeSpringSlideActive = false
+    private var springSlideHoveredKey: KeyControl?
+    private var modeTouchStartPoint: CGPoint = .zero
+    private var didToggleSecondaryDuringSlide = false
+
+    // Pre-warmed Haptics
+    private let rigidImpact = UIImpactFeedbackGenerator(style: .rigid)
+    private let heavyImpact = UIImpactFeedbackGenerator(style: .heavy)
+    private let mediumImpact = UIImpactFeedbackGenerator(style: .medium)
+    private let lightImpact = UIImpactFeedbackGenerator(style: .light)
+    private let selectionFeedback = UISelectionFeedbackGenerator()
+
+    private let numberChars = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+    private let trRow1 = ["q", "w", "e", "r", "t", "y", "u", "ı", "o", "p", "ğ", "ü"]
+    private let trRow2 = ["a", "s", "d", "f", "g", "h", "j", "k", "l", "ş", "i"]
+    private let trRow3 = ["z", "x", "c", "v", "b", "n", "m", "ö", "ç"]
+
+    // Intuitive Long-Press Secondary Punctuation & Symbols on Turkish Q
+    private let trRow1Alt = ["@", "#", "₺", "%", "&", "*", "-", "+", "(", ")", "/", "="]
+    private let trRow2Alt = ["$", "€", ":", ";", "\"", "'", "!", "?", "_", "\\", "…"]
+    private let trRow3Alt = ["~", "^", "<", ">", "|", ";", "'", ",", "."]
+
+    // Page 1 (123): Most-used everyday numbers, symbols & wide thumb punctuation (zero duplicates)
+    private let sym1Row0 = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+    private let sym1Row1 = ["@", "#", "₺", "%", "&", "-", "+", "(", ")", "/"]
+    private let sym1Row2 = [":", ";", "=", "*", "_", "$", "€", "°", "…", "\\"]
+    private let sym1Row3 = [".", ",", "?", "!", "'", "\""]
+
+    // Page 2 (#+=): Secondary brackets, coding, math, arrows & world currencies (zero overlap with Page 1)
+    private let sym2Row0 = ["[", "]", "{", "}", "<", ">", "|", "~", "^", "`"]
+    private let sym2Row1 = ["£", "¥", "₿", "¢", "±", "×", "÷", "≈", "≠", "√"]
+    private let sym2Row2 = ["•", "▪", "→", "←", "↑", "↓", "«", "»", "©", "®"]
+    private let sym2Row3 = ["≤", "≥", "∞", "‰", "§", "™"]
+
+    private var isSystemDarkAppearance: Bool {
+        if textDocumentProxy.keyboardAppearance == .dark { return true }
+        if textDocumentProxy.keyboardAppearance == .light { return false }
+        return traitCollection.userInterfaceStyle != .light
+    }
+
+    deinit {
+        stopDeleteTimer()
+        stopLongPressTimer()
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        inputView?.allowsSelfSizing = true
+
+        settings = store.loadSettings()
+        palette = Palette.make(for: settings.theme, systemDark: isSystemDarkAppearance)
+
+        buildHierarchy()
+        updateDesiredHeight()
+        prepareHaptics()
+
+        requestSupplementaryLexicon { [weak self] lexicon in
+            let pairs = lexicon.entries.map { ($0.userInput, $0.documentText) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.predictor.setSupplementaryEntries(pairs)
+                self.refreshPredictionsBar()
+            }
+        }
+
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+            if self.settings.theme == .iosAuto {
+                self.palette = Palette.make(for: self.settings.theme, systemDark: self.isSystemDarkAppearance)
+                self.refreshAllKeysAndTheme()
+                if self.isShowingClipboard {
+                    self.clipboardPanel.reload(hasFullAccess: self.hasFullAccess, background: self.palette.drawerBackground, isLight: self.palette.isLight)
+                }
+            }
+        }
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePasteboardChange),
+            name: UIPasteboard.changedNotification,
+            object: nil
+        )
+    }
+
+    public override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        inputView?.allowsSelfSizing = true
+        settings = store.loadSettings()
+        syncClipboardIfNeeded()
+        predictor.reloadMemory()
+        palette = Palette.make(for: settings.theme, systemDark: isSystemDarkAppearance)
+        updateDesiredHeight()
+        updateAutoShiftState()
+        refreshAllKeysAndTheme()
+        prepareHaptics()
+    }
+
+    public override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Force host XPC platter to commit full self-sizing height on cold first open
+        let targetH = desiredTotalHeight()
+        preferredContentSize = CGSize(width: 0, height: targetH)
+        canvasHeightConstraint?.constant = targetH
+        view.setNeedsUpdateConstraints()
+        view.updateConstraintsIfNeeded()
+        view.setNeedsLayout()
+    }
+
+    public override func updateViewConstraints() {
+        super.updateViewConstraints()
+        let targetH = desiredTotalHeight()
+        canvasHeightConstraint?.constant = targetH
+        preferredContentSize = CGSize(width: 0, height: targetH)
+    }
+
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        predictionWorkItem?.cancel()
+        predictor.flushIfNeeded(force: true)
+        cancelAllCharTouches()
+        stopDeleteTimer()
+        stopLongPressTimer()
+        swipeTrailView.clearImmediately()
+        keyCallout.hide()
+    }
+
+    public override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        keyCallout.hide()
+    }
+
+    public override func textDidChange(_ textInput: UITextInput?) {
+        super.textDidChange(textInput)
+        lastSimulatedContext = nil
+        didJustInsertDoubleSpacePeriod = false
+        if let swiped = lastCommittedSwipeWord,
+           textDocumentProxy.documentContextBeforeInput?.hasSuffix(swiped) == true {
+            // Keep swipe alternates visible right after insertText triggers textDidChange
+        } else {
+            pendingSwipeAlternates = nil
+            lastCommittedSwipeWord = nil
+        }
+        if let cycled = lastCaseCycledText,
+           textDocumentProxy.documentContextBeforeInput?.hasSuffix(cycled) != true {
+            lastCaseCycledText = nil
+        }
+        updateAutoShiftState()
+        updateReturnKeyAppearance()
+        schedulePredictionsRefresh()
+    }
+
+    public override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: { _ in
+            self.updateDesiredHeight(forWidth: size.width)
+            self.view.layoutIfNeeded()
+        })
+    }
+
+    // MARK: - Build UI
+
+    private func buildHierarchy() {
+        guard let hostView = view else { return }
+        hostView.isMultipleTouchEnabled = true
+
+        canvasView.translatesAutoresizingMaskIntoConstraints = false
+        canvasView.isMultipleTouchEnabled = true
+        canvasView.clipsToBounds = false
+        hostView.addSubview(canvasView)
+
+        let hc = canvasView.heightAnchor.constraint(equalToConstant: desiredTotalHeight())
+        hc.priority = UILayoutPriority(999)
+        NSLayoutConstraint.activate([
+            canvasView.leadingAnchor.constraint(equalTo: hostView.leadingAnchor),
+            canvasView.trailingAnchor.constraint(equalTo: hostView.trailingAnchor),
+            canvasView.topAnchor.constraint(equalTo: hostView.topAnchor),
+            canvasView.bottomAnchor.constraint(equalTo: hostView.bottomAnchor),
+            hc
+        ])
+        canvasHeightConstraint = hc
+
+        // 3-Slot Predictive-Style Top Bar (matches "Ben | Tamam | Sen")
+        slot1Control.addTarget(self, action: #selector(handleSlot1Tap), for: .touchUpInside)
+        slot2Control.addTarget(self, action: #selector(handleSlot2Tap), for: .touchUpInside)
+        slot3PanoControl.addTarget(self, action: #selector(handleSlot3Tap), for: .touchUpInside)
+
+        topBar.isMultipleTouchEnabled = true
+        topBar.addSubview(slot1Control)
+        topBar.addSubview(slot2Control)
+        topBar.addSubview(slot3PanoControl)
+        topBar.addSubview(divider1)
+        topBar.addSubview(divider2)
+        canvasView.addSubview(topBar)
+
+        keyGridContainer.isMultipleTouchEnabled = true
+        keyGridContainer.onTouchesBegan = { [weak self] touches, event in
+            self?.handleGridTouchesBegan(touches, with: event)
+        }
+        keyGridContainer.onTouchesMoved = { [weak self] touches, event in
+            self?.handleGridTouchesMoved(touches, with: event)
+        }
+        keyGridContainer.onTouchesEnded = { [weak self] touches, event in
+            self?.handleGridTouchesEnded(touches, with: event)
+        }
+        keyGridContainer.onTouchesCancelled = { [weak self] touches, event in
+            self?.handleGridTouchesCancelled(touches, with: event)
+        }
+        canvasView.addSubview(keyGridContainer)
+
+        // Character & Number Pools
+        numberButtons = (0..<10).map { _ in makeCharButton(fontSize: 17, weight: .medium) }
+        row1Buttons = (0..<12).map { _ in makeCharButton(fontSize: 21, weight: .medium) }
+        row2Buttons = (0..<11).map { _ in makeCharButton(fontSize: 21, weight: .medium) }
+        row3CharButtons = (0..<9).map { _ in makeCharButton(fontSize: 21, weight: .medium) }
+
+        (numberButtons + row1Buttons + row2Buttons + row3CharButtons).forEach {
+            keyGridContainer.addSubview($0)
+        }
+
+        // Row 3 Side Keys
+        shiftOrSecondaryButton.font = .systemFont(ofSize: 15, weight: .semibold)
+        shiftOrSecondaryButton.addTarget(self, action: #selector(handleShiftOrSecondaryTap), for: .touchDown)
+        shiftOrSecondaryButton.addTarget(self, action: #selector(handleControlPressUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        keyGridContainer.addSubview(shiftOrSecondaryButton)
+
+        deleteButton.setSymbol("delete.left", pointSize: 18, weight: .medium)
+        deleteButton.addTarget(self, action: #selector(handleDeleteDown), for: .touchDown)
+        deleteButton.addTarget(self, action: #selector(handleDeleteUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        let deletePan = UIPanGestureRecognizer(target: self, action: #selector(handleDeletePan(_:)))
+        deletePan.cancelsTouchesInView = false
+        deleteButton.addGestureRecognizer(deletePan)
+        keyGridContainer.addSubview(deleteButton)
+
+        // Row 4: [ 123 ] [ Spacebar ] [ Return ] — 123 supports both tap & hold-and-slide punctuation pick
+        modeButton.font = .systemFont(ofSize: 16, weight: .semibold)
+        modeButton.addTarget(self, action: #selector(handleModeTouchDown(_:forEvent:)), for: .touchDown)
+        modeButton.addTarget(self, action: #selector(handleModeTouchDrag(_:forEvent:)), for: [.touchDragInside, .touchDragOutside, .touchDragEnter, .touchDragExit])
+        modeButton.addTarget(self, action: #selector(handleModeTouchUp(_:forEvent:)), for: [.touchUpInside, .touchUpOutside])
+        modeButton.addTarget(self, action: #selector(handleModeTouchCancel(_:)), for: .touchCancel)
+        keyGridContainer.addSubview(modeButton)
+
+        secondBottomButton.setSymbol("doc.on.clipboard", pointSize: 18, weight: .medium)
+        secondBottomButton.addTarget(self, action: #selector(handleControlPressDown(_:)), for: .touchDown)
+        secondBottomButton.addTarget(self, action: #selector(handleControlPressUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        secondBottomButton.addTarget(self, action: #selector(toggleClipboardView), for: .touchUpInside)
+        keyGridContainer.addSubview(secondBottomButton)
+
+        spaceButton.text = nil
+        spaceButton.font = .systemFont(ofSize: 14, weight: .medium)
+        spaceButton.addTarget(self, action: #selector(handleSpaceDown), for: .touchDown)
+        spaceButton.addTarget(self, action: #selector(handleSpaceUpInside), for: .touchUpInside)
+        spaceButton.addTarget(self, action: #selector(handleSpaceUpOutside(_:forEvent:)), for: .touchUpOutside)
+        spaceButton.addTarget(self, action: #selector(handleSpaceCancel), for: .touchCancel)
+
+        spaceCornerBadge.text = "TR"
+        spaceCornerBadge.font = .systemFont(ofSize: 10.5, weight: .bold)
+        spaceCornerBadge.textAlignment = .right
+        spaceCornerBadge.isUserInteractionEnabled = false
+        spaceButton.addSubview(spaceCornerBadge)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handleSpacePan(_:)))
+        pan.cancelsTouchesInView = false
+        spaceButton.addGestureRecognizer(pan)
+        keyGridContainer.addSubview(spaceButton)
+
+        returnButton.font = .systemFont(ofSize: 16, weight: .semibold)
+        returnButton.addTarget(self, action: #selector(handleReturnTap), for: .touchUpInside)
+        returnButton.addTarget(self, action: #selector(handleReturnUpOutside(_:forEvent:)), for: .touchUpOutside)
+        returnButton.addTarget(self, action: #selector(handleControlPressDown(_:)), for: .touchDown)
+        returnButton.addTarget(self, action: #selector(handleControlPressUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        let rightOneHandLP = UILongPressGestureRecognizer(target: self, action: #selector(handleRightOneHandLongPress(_:)))
+        rightOneHandLP.minimumPressDuration = 0.38
+        returnButton.addGestureRecognizer(rightOneHandLP)
+        keyGridContainer.addSubview(returnButton)
+
+        // One-Handed Mode Sidebar
+        oneHandSidebar.isHidden = true
+        oneHandExpandControl.addTarget(self, action: #selector(handleOneHandExpand), for: .touchUpInside)
+        oneHandSwapControl.addTarget(self, action: #selector(handleOneHandSwapSide), for: .touchUpInside)
+        oneHandSidebar.addSubview(oneHandExpandControl)
+        oneHandSidebar.addSubview(oneHandSwapControl)
+        canvasView.addSubview(oneHandSidebar)
+
+        // Clipboard Drawer
+        clipboardPanel.isHidden = true
+        clipboardPanel.onBackToKeyboard = { [weak self] in
+            self?.setClipboardVisible(false)
+        }
+        clipboardPanel.onSelectClip = { [weak self] clip in
+            guard let self else { return }
+            self.triggerHaptic()
+            self.playClickIfEnabled()
+            self.isManualShiftActive = false
+            self.didJustInsertDoubleSpacePeriod = false
+            let sim = (self.currentBeforeContext() ?? "") + clip.text
+            self.textDocumentProxy.insertText(clip.text)
+            self.recordSimulatedContext(sim)
+            self.setClipboardVisible(false)
+            self.updateAutoShiftState(overrideContext: sim)
+        }
+        clipboardPanel.onPasteCustomText = { [weak self] raw in
+            guard let self else { return }
+            self.triggerHaptic()
+            self.playClickIfEnabled()
+            self.isManualShiftActive = false
+            self.didJustInsertDoubleSpacePeriod = false
+            let sim = (self.currentBeforeContext() ?? "") + raw
+            self.textDocumentProxy.insertText(raw)
+            self.recordSimulatedContext(sim)
+            self.setClipboardVisible(false)
+            self.updateAutoShiftState(overrideContext: sim)
+        }
+        clipboardPanel.onPinCurrentSelectionOrClipboard = { [weak self] in
+            self?.pinSelectionOrPasteboard()
+        }
+        canvasView.addSubview(clipboardPanel)
+
+        swipeTrailView.isUserInteractionEnabled = false
+        keyGridContainer.addSubview(swipeTrailView)
+
+        keyCallout.isHidden = true
+        canvasView.addSubview(keyCallout)
+    }
+
+    private func makeCharButton(fontSize: CGFloat, weight: UIFont.Weight) -> KeyControl {
+        let btn = KeyControl(kind: .character)
+        btn.font = .systemFont(ofSize: fontSize, weight: weight)
+        btn.showsCallout = true
+        // Disable per-button UIControl tracking so TouchForwardingGridView handles 100% of multi-touch & gap hits directly
+        btn.isUserInteractionEnabled = false
+        return btn
+    }
+
+    // MARK: - 1:1 Pixel-Exact iOS 27 Geometry
+
+    private func activeTopBarHeight(forWidth explicitWidth: CGFloat? = nil) -> CGFloat {
+        let screenW = UIScreen.main.bounds.width
+        let currentW = explicitWidth ?? (view.bounds.width > 0 ? view.bounds.width : screenW)
+        return currentW > 500 ? 30 : 35
+    }
+
+    private func desiredKeyAreaHeight(forWidth explicitWidth: CGFloat? = nil) -> CGFloat {
+        let screenBounds = UIScreen.main.bounds
+        let currentW = explicitWidth ?? (view.bounds.width > 0 ? view.bounds.width : screenBounds.width)
+        let isLandscape = currentW > 500
+        var baseH = isLandscape
+            ? settings.heightPreset.landscapeKeyAreaHeight
+            : settings.heightPreset.portraitKeyAreaHeight
+        // Keep comfortable proportions on short-screen devices (iPhone SE 667pt & iPad compatibility mode 480pt)
+        let maxScreenDim = max(screenBounds.width, screenBounds.height)
+        if !isLandscape && maxScreenDim <= 700 {
+            baseH -= 14
+        }
+        let showNumRow = settings.showNumberRow || page != .letters
+        let deduction: CGFloat = showNumRow ? 0 : (isLandscape ? 26 : 38)
+        return max(142, baseH - deduction)
+    }
+
+    private func desiredTotalHeight(forWidth explicitWidth: CGFloat? = nil) -> CGFloat {
+        activeTopBarHeight(forWidth: explicitWidth) + desiredKeyAreaHeight(forWidth: explicitWidth)
+    }
+
+    private func updateDesiredHeight(forWidth explicitWidth: CGFloat? = nil) {
+        let targetH = desiredTotalHeight(forWidth: explicitWidth)
+        canvasHeightConstraint?.constant = targetH
+        preferredContentSize = CGSize(width: 0, height: targetH)
+        view.setNeedsUpdateConstraints()
+        view.setNeedsLayout()
+    }
+
+    public override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let w = view.bounds.width > 0 ? view.bounds.width : canvasView.bounds.width
+        let hostH = view.bounds.height > 0 ? view.bounds.height : canvasView.bounds.height
+        guard w > 40, hostH > 40 else { return }
+
+        let effectiveH = min(hostH, 320)
+        let isLandscape = w > 500
+        let barH = activeTopBarHeight(forWidth: w)
+
+        // Landscape safe-area protection (Dynamic Island / notch) + Portrait One-Handed docking (skipped on <=345pt iPad compat where width is already one-thumb size)
+        let isPortraitOneHanded = (!isLandscape && w > 345 && settings.oneHandedMode != .off)
+        let activeW: CGFloat
+        let activeX: CGFloat
+        if isLandscape {
+            let safeInset = max(0, max(view.safeAreaInsets.left, view.safeAreaInsets.right) - 4)
+            activeW = max(320, w - safeInset * 2)
+            activeX = (w - activeW) / 2
+        } else if isPortraitOneHanded {
+            activeW = round(w * 0.82)
+            activeX = (settings.oneHandedMode == .right) ? (w - activeW) : 0
+        } else {
+            activeW = w
+            activeX = 0
+        }
+
+        topBar.frame = CGRect(x: activeX, y: 0, width: activeW, height: barH)
+
+        // Centered with top cushion so even during cold-start frame 0 text never touches the platter rim
+        let slotH: CGFloat = isLandscape ? 22.0 : 24.0
+        let slotY: CGFloat = isLandscape ? 3.0 : 3.5
+        let slotW = activeW / 3.0
+        slot1Control.frame = CGRect(x: 0, y: slotY, width: slotW, height: slotH)
+        slot2Control.frame = CGRect(x: slotW, y: slotY, width: slotW, height: slotH)
+        slot3PanoControl.frame = CGRect(x: slotW * 2, y: slotY, width: slotW, height: slotH)
+
+        let divH: CGFloat = isLandscape ? 16 : 18
+        let divY = slotY + (slotH - divH) / 2
+        divider1.frame = CGRect(x: round(slotW), y: divY, width: 0.6, height: divH)
+        divider2.frame = CGRect(x: round(slotW * 2), y: divY, width: 0.6, height: divH)
+
+        let contentH = max(112, effectiveH - barH)
+        let contentFrame = CGRect(x: activeX, y: barH, width: activeW, height: contentH)
+        keyGridContainer.frame = contentFrame
+        swipeTrailView.frame = keyGridContainer.bounds
+        clipboardPanel.frame = contentFrame
+
+        oneHandSidebar.isHidden = !isPortraitOneHanded
+        if isPortraitOneHanded {
+            let gutterW = w - activeW
+            let gutterX: CGFloat = (settings.oneHandedMode == .right) ? 0 : activeW
+            oneHandSidebar.frame = CGRect(x: gutterX, y: barH, width: gutterW, height: contentH)
+            let btnSize = min(42, max(30, gutterW - 12))
+            let bx = (gutterW - btnSize) / 2
+            let centerY = contentH / 2
+            oneHandExpandControl.frame = CGRect(x: bx, y: centerY - btnSize - 8, width: btnSize, height: btnSize)
+            oneHandSwapControl.frame = CGRect(x: bx, y: centerY + 8, width: btnSize, height: btnSize)
+        }
+
+        layoutKeys(in: contentFrame.size)
+    }
+
+    private func layoutKeys(in size: CGSize) {
+        let w = size.width
+        let h = size.height
+        guard w > 40, h > 100 else { return }
+
+        // Adaptive margins & gaps across iPad compat (320pt), SE/mini (375pt), Standard/17 (390-402pt), Pro Max (440pt), and Landscape (>500pt)
+        let isLandscape = w > 500
+        let sideMargin: CGFloat
+        let colGap: CGFloat
+        if w <= 345 {
+            sideMargin = 4.0
+            colGap = 4.2
+        } else if w <= 382 {
+            sideMargin = 5.0
+            colGap = 5.4
+        } else if w <= 420 {
+            sideMargin = 7.0
+            colGap = 6.5
+        } else if !isLandscape {
+            sideMargin = 7.5
+            colGap = 7.0
+        } else {
+            sideMargin = 8.0
+            colGap = 7.0
+        }
+        let topPad: CGFloat = isLandscape ? 2.5 : 4.0
+        let bottomPad: CGFloat = 0.0 // Flush against inputView bottom edge to minimize gap above system Emoji/Mic bar
+
+        let showNumRow = settings.showNumberRow || page != .letters
+        let baseRowGap: CGFloat = isLandscape
+            ? (showNumRow ? 5.2 : 7.0)
+            : (showNumRow ? 8.5 : 11.0)
+        let totalRows = showNumRow ? 5 : 4
+
+        let usableH = max(92, h - topPad - bottomPad - CGFloat(totalRows - 1) * baseRowGap)
+        let numRowH: CGFloat = showNumRow ? min(isLandscape ? 27 : 36, round(usableH * 0.178)) : 0
+        let rawMainH = showNumRow
+            ? floor((usableH - numRowH) / 4.0)
+            : floor(usableH / 4.0)
+        let mainRowH = min(46, max(23, rawMainH))
+        // Absorb any sub-pixel floor remainder into rowGap so Row 4 sits 100% flush at y == h
+        let usedRowsH = numRowH + mainRowH * 4.0
+        let rowGap = max(3.5, (h - topPad - bottomPad - usedRowsH) / CGFloat(totalRows - 1))
+
+        let charKeyW = (w - sideMargin * 2 - colGap * 11.0) / 12.0
+        let pitch = charKeyW + colGap
+        currentKeyPitch = pitch
+        let row2Left = sideMargin + pitch * 0.5
+
+        var y = topPad
+
+        // Row 0: Fixed Numbers 1-0
+        for (idx, btn) in numberButtons.enumerated() {
+            btn.isHidden = !showNumRow
+            if showNumRow {
+                let count = CGFloat(numberButtons.count)
+                let numW = (w - sideMargin * 2 - colGap * (count - 1)) / count
+                let x = sideMargin + CGFloat(idx) * (numW + colGap)
+                btn.frame = CGRect(x: x, y: y, width: numW, height: numRowH)
+            }
+        }
+        if showNumRow {
+            y += numRowH + rowGap
+        }
+
+        // Row 1: letters (12 keys) or symbols (10 keys)
+        let activeRow1 = row1Buttons.filter { !$0.isHidden }
+        if activeRow1.count == 12 {
+            for (idx, btn) in activeRow1.enumerated() {
+                let x = sideMargin + CGFloat(idx) * pitch
+                btn.frame = CGRect(x: x, y: y, width: charKeyW, height: mainRowH)
+            }
+        } else if !activeRow1.isEmpty {
+            let count = CGFloat(activeRow1.count)
+            let symW = (w - sideMargin * 2 - colGap * (count - 1)) / count
+            for (idx, btn) in activeRow1.enumerated() {
+                let x = sideMargin + CGFloat(idx) * (symW + colGap)
+                btn.frame = CGRect(x: x, y: y, width: symW, height: mainRowH)
+            }
+        }
+        y += mainRowH + rowGap
+
+        // Row 2: letters (11 keys centered on half-pitch) or symbols
+        let activeRow2 = row2Buttons.filter { !$0.isHidden }
+        if activeRow2.count == 11 {
+            for (idx, btn) in activeRow2.enumerated() {
+                let x = row2Left + CGFloat(idx) * pitch
+                btn.frame = CGRect(x: x, y: y, width: charKeyW, height: mainRowH)
+            }
+        } else if !activeRow2.isEmpty {
+            let count = CGFloat(activeRow2.count)
+            let symW = (w - sideMargin * 2 - colGap * (count - 1)) / count
+            for (idx, btn) in activeRow2.enumerated() {
+                let x = sideMargin + CGFloat(idx) * (symW + colGap)
+                btn.frame = CGRect(x: x, y: y, width: symW, height: mainRowH)
+            }
+        }
+        y += mainRowH + rowGap
+
+        // Row 3: Shift (right edge == A's right edge) + Z..C (aligned under S..S) + Delete (left edge == I's left edge)
+        let shiftRightEdge = row2Left + charKeyW
+        let sideKeyW = shiftRightEdge - sideMargin
+        let deleteLeftEdge = row2Left + 10.0 * pitch
+
+        shiftOrSecondaryButton.frame = CGRect(x: sideMargin, y: y, width: sideKeyW, height: mainRowH)
+        deleteButton.frame = CGRect(x: deleteLeftEdge, y: y, width: (w - sideMargin) - deleteLeftEdge, height: mainRowH)
+
+        let activeRow3 = row3CharButtons.filter { !$0.isHidden }
+        if activeRow3.count == 9 {
+            for (idx, btn) in activeRow3.enumerated() {
+                let x = row2Left + CGFloat(idx + 1) * pitch
+                btn.frame = CGRect(x: x, y: y, width: charKeyW, height: mainRowH)
+            }
+        } else if !activeRow3.isEmpty {
+            let innerLeft = shiftOrSecondaryButton.frame.maxX + colGap
+            let innerRight = deleteButton.frame.minX - colGap
+            let count = CGFloat(activeRow3.count)
+            let symW = (innerRight - innerLeft - colGap * (count - 1)) / count
+            for (idx, btn) in activeRow3.enumerated() {
+                let x = innerLeft + CGFloat(idx) * (symW + colGap)
+                btn.frame = CGRect(x: x, y: y, width: symW, height: mainRowH)
+            }
+        }
+        y += mainRowH + rowGap
+
+        // Row 4: [ 123 (wide comfortable thumb key) ] [ Spacebar ] [ Return ]
+        let returnLeft = sideMargin + 9.0 * pitch // aligns with P's left edge
+        let returnW = (w - sideMargin) - returnLeft
+        let modeW = min(returnW, min(round(w * 0.215), round(sideKeyW + pitch * 1.18)))
+        modeButton.frame = CGRect(x: sideMargin, y: y, width: modeW, height: mainRowH)
+        secondBottomButton.isHidden = true
+
+        returnButton.frame = CGRect(x: returnLeft, y: y, width: returnW, height: mainRowH)
+
+        let spaceLeft = modeButton.frame.maxX + colGap
+        let spaceW = max(64, returnButton.frame.minX - colGap - spaceLeft)
+        spaceButton.frame = CGRect(x: spaceLeft, y: y, width: spaceW, height: mainRowH)
+        spaceCornerBadge.frame = CGRect(x: spaceW - 24, y: mainRowH - 16, width: 18, height: 13)
+
+        // Update letter centers for Swipe-to-Type decoder whenever on Turkish Q letters page
+        if page == .letters {
+            var centerMap: [String: CGPoint] = [:]
+            centerMap.reserveCapacity(32)
+            for (i, ch) in trRow1.enumerated() where i < row1Buttons.count {
+                centerMap[ch] = row1Buttons[i].center
+            }
+            for (i, ch) in trRow2.enumerated() where i < row2Buttons.count {
+                centerMap[ch] = row2Buttons[i].center
+            }
+            for (i, ch) in trRow3.enumerated() where i < row3CharButtons.count {
+                centerMap[ch] = row3CharButtons[i].center
+            }
+            swipeDecoder.updateKeyLayout(centerMap, pitch: pitch)
+        }
+    }
+
+    // MARK: - Refresh Keys & Theme
+
+    private func refreshAllKeysAndTheme() {
+        if let hostView = view {
+            hostView.isOpaque = !palette.usesSystemGlassPlatter
+            hostView.backgroundColor = palette.canvas
+            for sub in hostView.subviews where sub !== canvasView {
+                sub.isHidden = !palette.usesSystemGlassPlatter
+            }
+        }
+
+        canvasView.isOpaque = !palette.usesSystemGlassPlatter
+        canvasView.backgroundColor = palette.canvas
+        topBar.backgroundColor = palette.canvas
+        keyGridContainer.backgroundColor = palette.canvas
+
+        divider1.backgroundColor = palette.dividerColor
+        divider2.backgroundColor = palette.dividerColor
+
+        refreshPredictionsBar()
+
+        switch page {
+        case .letters:
+            for (i, ch) in numberChars.enumerated() {
+                let btn = numberButtons[i]
+                btn.keyValue = ch
+                btn.text = ch
+                btn.font = .systemFont(ofSize: 17, weight: .medium)
+                styleCharacterKey(btn)
+            }
+            let upper = (shiftMode != .lower)
+            let letterFont: UIFont = upper
+                ? .systemFont(ofSize: 21, weight: .medium)
+                : .systemFont(ofSize: 22, weight: .regular)
+            (row1Buttons + row2Buttons + row3CharButtons).forEach { $0.font = letterFont }
+
+            let showHints = settings.longPressSymbols && settings.showSymbolHints
+            applyKeyStrings(trRow1, alts: settings.longPressSymbols ? trRow1Alt : nil, showHints: showHints, to: row1Buttons, uppercaseTR: upper)
+            applyKeyStrings(trRow2, alts: settings.longPressSymbols ? trRow2Alt : nil, showHints: showHints, to: row2Buttons, uppercaseTR: upper)
+            applyKeyStrings(trRow3, alts: settings.longPressSymbols ? trRow3Alt : nil, showHints: showHints, to: row3CharButtons, uppercaseTR: upper)
+
+            shiftOrSecondaryButton.text = nil
+            switch shiftMode {
+            case .lower:
+                shiftOrSecondaryButton.setSymbol("shift", pointSize: 18, weight: .semibold)
+                styleSpecialKey(shiftOrSecondaryButton, invertedCapsLock: false)
+            case .shifted:
+                // Matches native iOS 27 screenshot: solid white arrow on the same translucent keycap!
+                shiftOrSecondaryButton.setSymbol("shift.fill", pointSize: 18, weight: .semibold)
+                styleSpecialKey(shiftOrSecondaryButton, invertedCapsLock: false)
+            case .capsLock:
+                shiftOrSecondaryButton.setSymbol("capslock.fill", pointSize: 18, weight: .semibold)
+                styleSpecialKey(shiftOrSecondaryButton, invertedCapsLock: true)
+            }
+            modeButton.text = "123"
+
+        case .symbols1:
+            for (i, ch) in sym1Row0.enumerated() {
+                let btn = numberButtons[i]
+                btn.keyValue = ch
+                btn.text = ch
+                btn.font = .systemFont(ofSize: 18, weight: .medium)
+                styleCharacterKey(btn)
+            }
+            (row1Buttons + row2Buttons).forEach { $0.font = .systemFont(ofSize: 20, weight: .regular) }
+            row3CharButtons.forEach { $0.font = .systemFont(ofSize: 21.5, weight: .medium) }
+
+            applyKeyStrings(sym1Row1, alts: nil, showHints: false, to: row1Buttons, uppercaseTR: false)
+            applyKeyStrings(sym1Row2, alts: nil, showHints: false, to: row2Buttons, uppercaseTR: false)
+            applyKeyStrings(sym1Row3, alts: nil, showHints: false, to: row3CharButtons, uppercaseTR: false)
+
+            shiftOrSecondaryButton.clearSymbol()
+            shiftOrSecondaryButton.text = "#+="
+            styleSpecialKey(shiftOrSecondaryButton, invertedCapsLock: false)
+            modeButton.text = "ABC"
+
+        case .symbols2:
+            for (i, ch) in sym2Row0.enumerated() {
+                let btn = numberButtons[i]
+                btn.keyValue = ch
+                btn.text = ch
+                btn.font = .systemFont(ofSize: 18, weight: .regular)
+                styleCharacterKey(btn)
+            }
+            (row1Buttons + row2Buttons + row3CharButtons).forEach {
+                $0.font = .systemFont(ofSize: 19.5, weight: .regular)
+            }
+            applyKeyStrings(sym2Row1, alts: nil, showHints: false, to: row1Buttons, uppercaseTR: false)
+            applyKeyStrings(sym2Row2, alts: nil, showHints: false, to: row2Buttons, uppercaseTR: false)
+            applyKeyStrings(sym2Row3, alts: nil, showHints: false, to: row3CharButtons, uppercaseTR: false)
+
+            shiftOrSecondaryButton.clearSymbol()
+            shiftOrSecondaryButton.text = "123"
+            styleSpecialKey(shiftOrSecondaryButton, invertedCapsLock: false)
+            modeButton.text = "ABC"
+        }
+
+        styleSpecialKey(deleteButton, invertedCapsLock: false)
+        styleSpecialKey(modeButton, invertedCapsLock: false)
+        secondBottomButton.isHidden = true
+
+        spaceButton.normalColor = palette.keyNormal
+        spaceButton.pressedColor = palette.keyPressed
+        spaceButton.backgroundColor = palette.keyNormal
+        spaceButton.foregroundColor = palette.textSecondary
+        spaceButton.layer.borderWidth = palette.keyBorderWidth
+        spaceButton.layer.borderColor = palette.keyBorderColor
+        spaceCornerBadge.textColor = palette.textPrimary.withAlphaComponent(0.42)
+        applyKeycapShadow(spaceButton)
+
+        swipeTrailView.strokeColor = palette.isLight
+            ? UIColor(red: 0.0, green: 0.48, blue: 1.0, alpha: 0.80)
+            : UIColor(white: 1.0, alpha: 0.82)
+
+        // Style One-Handed Sidebar buttons
+        oneHandExpandControl.layer.cornerRadius = 12
+        oneHandExpandControl.configure(title: nil, symbol: "arrow.up.left.and.arrow.down.right", foreground: palette.textPrimary)
+        oneHandExpandControl.normalBackground = palette.keySpecial
+        oneHandExpandControl.highlightedBackground = palette.keyPressed
+
+        let swapIcon = (settings.oneHandedMode == .right) ? "chevron.left" : "chevron.right"
+        oneHandSwapControl.layer.cornerRadius = 12
+        oneHandSwapControl.configure(title: nil, symbol: swapIcon, foreground: palette.textPrimary)
+        oneHandSwapControl.normalBackground = palette.keySpecial
+        oneHandSwapControl.highlightedBackground = palette.keyPressed
+
+        updateReturnKeyAppearance()
+        view.setNeedsLayout()
+    }
+
+    private func schedulePredictionsRefresh() {
+        predictionWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.updateAutoShiftState()
+            self.refreshPredictionsBar()
+        }
+        predictionWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.015, execute: work)
+    }
+
+    private func currentBeforeContext() -> String? {
+        if let sim = lastSimulatedContext,
+           (ProcessInfo.processInfo.systemUptime - sim.timestamp) < 0.08 {
+            return sim.text
+        }
+        return textDocumentProxy.documentContextBeforeInput
+    }
+
+    private func recordSimulatedContext(_ text: String) {
+        lastSimulatedContext = (text, ProcessInfo.processInfo.systemUptime)
+    }
+
+    private func refreshPredictionsBar() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.refreshPredictionsBar()
+            }
+            return
+        }
+        if isShowingClipboard {
+            activeSlots = []
+            middlePredictionSlot = nil
+            rightPredictionSlot = nil
+            slot1Control.configureIcon(systemName: "doc.on.clipboard.fill", color: palette.textPrimary, pointSize: 16.5, weight: .semibold)
+            slot1Control.isEnabled = true
+            let count = store.loadClips().count
+            slot2Control.configure(text: count > 0 ? "Pano (\(count))" : "Pano", color: palette.textSecondary, weight: .regular)
+            slot2Control.isEnabled = false
+            slot3PanoControl.configure(text: "Kapat", color: palette.textSecondary, weight: .medium)
+            slot3PanoControl.isEnabled = true
+            return
+        }
+
+        // Left slot is always the Pano icon button
+        slot1Control.configureIcon(systemName: "doc.on.clipboard", color: palette.textPrimary.withAlphaComponent(0.82), pointSize: 16.5, weight: .medium)
+        slot1Control.isEnabled = true
+
+        if settings.predictiveText {
+            let slots = pendingSwipeAlternates ?? predictor.predict(beforeInput: currentBeforeContext())
+            activeSlots = slots
+
+            let mid: PredictionSlot? = slots.count > 1 ? slots[1] : slots.first
+            let right: PredictionSlot? = {
+                if slots.count > 2, !slots[2].display.isEmpty {
+                    return slots[2]
+                }
+                if let first = slots.first, !first.display.isEmpty, first.display != mid?.display {
+                    return first
+                }
+                return nil
+            }()
+
+            middlePredictionSlot = mid
+            rightPredictionSlot = right
+
+            if let mid, !mid.display.isEmpty {
+                let color = mid.isPrimary ? palette.textPrimary : palette.textSecondary
+                let weight: UIFont.Weight = mid.isPrimary ? .medium : .regular
+                slot2Control.configure(text: mid.display, color: color, weight: weight)
+                slot2Control.isEnabled = true
+            } else {
+                slot2Control.configure(text: "", color: palette.textSecondary, weight: .regular)
+                slot2Control.isEnabled = false
+            }
+
+            if let right, !right.display.isEmpty {
+                slot3PanoControl.configure(text: right.display, color: palette.textSecondary, weight: .regular)
+                slot3PanoControl.isEnabled = true
+            } else {
+                slot3PanoControl.configure(text: "", color: palette.textSecondary, weight: .regular)
+                slot3PanoControl.isEnabled = false
+            }
+            return
+        }
+
+        // Fallback when user turns off predictive text: left Pano icon + middle & right clipboard quick slots
+        activeSlots = []
+        middlePredictionSlot = nil
+        rightPredictionSlot = nil
+        let clips = store.loadClips()
+        if let c0 = clips.first {
+            slot2Control.configure(text: compactClipTitle(c0), color: palette.textSecondary, weight: .regular)
+            slot2Control.isEnabled = true
+        } else {
+            slot2Control.configure(text: "NumBoard", color: palette.textSecondary.withAlphaComponent(0.45), weight: .regular)
+            slot2Control.isEnabled = false
+        }
+        if clips.count >= 2 {
+            slot3PanoControl.configure(text: compactClipTitle(clips[1]), color: palette.textSecondary, weight: .regular)
+            slot3PanoControl.isEnabled = true
+        } else {
+            slot3PanoControl.configure(text: "Sabitle", color: palette.textSecondary, weight: .regular)
+            slot3PanoControl.isEnabled = true
+        }
+    }
+
+    private func compactClipTitle(_ item: ClipItem) -> String {
+        if let customTitle = item.title, !customTitle.isEmpty {
+            return customTitle
+        }
+        let clean = item.text
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.count > 14 ? String(clean.prefix(13)) + "…" : clean
+    }
+
+    private func applyKeyStrings(_ values: [String], alts: [String]?, showHints: Bool, to buttons: [KeyControl], uppercaseTR: Bool) {
+        for (idx, btn) in buttons.enumerated() {
+            if idx < values.count {
+                let raw = values[idx]
+                let rendered = uppercaseTR ? ShadowKeyText.upper(raw) : raw
+                btn.keyValue = rendered
+                btn.text = rendered
+                btn.showsSecondaryHint = showHints
+                btn.secondaryValue = (alts != nil && idx < alts!.count) ? alts![idx] : nil
+                btn.hintColor = palette.textPrimary.withAlphaComponent(0.36)
+                btn.isHidden = false
+                styleCharacterKey(btn)
+            } else {
+                btn.keyValue = nil
+                btn.showsSecondaryHint = false
+                btn.secondaryValue = nil
+                btn.isHidden = true
+            }
+        }
+    }
+
+    private func styleCharacterKey(_ btn: KeyControl) {
+        btn.normalColor = palette.keyNormal
+        btn.pressedColor = palette.keyPressed
+        btn.backgroundColor = palette.keyNormal
+        btn.foregroundColor = palette.textPrimary
+        btn.layer.borderWidth = palette.keyBorderWidth
+        btn.layer.borderColor = palette.keyBorderColor
+        applyKeycapShadow(btn)
+    }
+
+    private func styleSpecialKey(_ btn: KeyControl, invertedCapsLock: Bool) {
+        let bg = invertedCapsLock ? (palette.isLight ? UIColor.black : UIColor.white) : palette.keySpecial
+        let fg = invertedCapsLock ? (palette.isLight ? UIColor.white : UIColor.black) : palette.textPrimary
+        btn.normalColor = bg
+        btn.pressedColor = palette.keyPressed
+        btn.backgroundColor = bg
+        btn.foregroundColor = fg
+        btn.layer.borderWidth = palette.keyBorderWidth
+        btn.layer.borderColor = palette.keyBorderColor
+        applyKeycapShadow(btn)
+    }
+
+    private func applyKeycapShadow(_ btn: KeyControl) {
+        btn.layer.shadowOpacity = palette.keyShadowOpacity
+        if palette.keyShadowOpacity > 0 {
+            btn.layer.shadowColor = UIColor.black.cgColor
+            btn.layer.shadowOffset = CGSize(width: 0, height: 1)
+            btn.layer.shadowRadius = 0
+        }
+    }
+
+    private func updateReturnKeyAppearance() {
+        let rType = textDocumentProxy.returnKeyType ?? .default
+        let isActionKey: Bool
+        let actionTitle: String?
+        switch rType {
+        case .go: isActionKey = true; actionTitle = "Git"
+        case .google, .search, .yahoo: isActionKey = true; actionTitle = "Ara"
+        case .join: isActionKey = true; actionTitle = "Katıl"
+        case .next: isActionKey = true; actionTitle = "İleri"
+        case .route: isActionKey = true; actionTitle = "Rota"
+        case .send: isActionKey = true; actionTitle = "Gönder"
+        case .done: isActionKey = true; actionTitle = "Bitti"
+        case .continue: isActionKey = true; actionTitle = "Devam"
+        default: isActionKey = false; actionTitle = nil
+        }
+
+        if isActionKey, let actionTitle {
+            returnButton.clearSymbol()
+            returnButton.text = actionTitle
+            returnButton.normalColor = palette.actionBlue
+            returnButton.pressedColor = palette.actionBlue.withAlphaComponent(0.75)
+            returnButton.backgroundColor = palette.actionBlue
+            returnButton.foregroundColor = .white
+        } else {
+            // Exact 1:1 iOS 27 default Return key: same pill fill + subtle return arrow icon
+            returnButton.text = nil
+            returnButton.setSymbol("return", pointSize: 18, weight: .medium)
+            returnButton.normalColor = palette.keySpecial
+            returnButton.pressedColor = palette.keyPressed
+            returnButton.backgroundColor = palette.keySpecial
+            returnButton.foregroundColor = palette.textPrimary.withAlphaComponent(0.62)
+        }
+        returnButton.layer.borderWidth = palette.keyBorderWidth
+        returnButton.layer.borderColor = palette.keyBorderColor
+        applyKeycapShadow(returnButton)
+    }
+
+    // MARK: - Direct 240Hz Multi-Touch Character & Glide Engine (Zero Key Drops)
+
+    private func nearestCharacterKey(at point: CGPoint) -> (button: KeyControl, isLetterRow: Bool)? {
+        let pools: [([KeyControl], Bool)] = [
+            (numberButtons, false),
+            (row1Buttons, page == .letters),
+            (row2Buttons, page == .letters),
+            (row3CharButtons, page == .letters)
+        ]
+
+        // Ignore touches that belong to Row 4 bottom bar or Shift/Delete side buttons
+        if let r4MinY = spaceButton.frame.minY as CGFloat?, point.y >= r4MinY - 2 {
+            return nil
+        }
+        if shiftOrSecondaryButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
+        if deleteButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
+
+        var bestBtn: KeyControl?
+        var bestIsLetter = false
+        var bestDistSq = CGFloat.greatestFiniteMagnitude
+
+        for (group, isLetter) in pools {
+            for btn in group where !btn.isHidden {
+                // Fast exact frame hit first
+                if btn.frame.contains(point) {
+                    return (btn, isLetter)
+                }
+                let dx = max(0, max(btn.frame.minX - point.x, point.x - btn.frame.maxX))
+                let dy = max(0, max(btn.frame.minY - point.y, point.y - btn.frame.maxY))
+                let distSq = dx * dx + dy * dy
+                if distSq < bestDistSq {
+                    bestDistSq = distSq
+                    bestBtn = btn
+                    bestIsLetter = isLetter
+                }
+            }
+        }
+
+        // Accept gap touches up to 18pt outside nearest key edge
+        guard let found = bestBtn, bestDistSq <= (18.0 * 18.0) else { return nil }
+        return (found, bestIsLetter)
+    }
+
+    private func handleGridTouchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let ordered = touches.sorted { $0.timestamp < $1.timestamp }
+        for touch in ordered {
+            let pt = touch.location(in: keyGridContainer)
+            guard let hit = nearestCharacterKey(at: pt) else { continue }
+            let id = ObjectIdentifier(touch)
+
+            // If another finger is already down -> user is two-thumb typing!
+            // If a glide had started accidentally, restore its origin key before committing!
+            if !trackedCharTouches.isEmpty || isGlideActive {
+                multiTouchInCurrentBurst = true
+                if isGlideActive {
+                    if let originBtn = glideOriginButton, let val = originBtn.keyValue, !val.isEmpty {
+                        insertCharacterFast(val)
+                    }
+                    isGlideActive = false
+                    glideTouchID = nil
+                    glideOriginButton = nil
+                    glidePoints.removeAll(keepingCapacity: true)
+                    swipeTrailView.clearImmediately()
+                }
+                commitAllPendingCharacterTouches()
+            }
+
+            stopLongPressTimer()
+            isLongPressSymbolActive = false
+            lastCaseCycledText = nil
+
+            let entry = ActiveCharTouch(
+                id: id,
+                button: hit.button,
+                startPoint: pt,
+                startTime: touch.timestamp,
+                pathLength: 0,
+                lastPoint: pt,
+                startedOnLetterRow: hit.isLetterRow
+            )
+            trackedCharTouches[id] = entry
+            charTouchOrder.append(id)
+
+            hit.button.setPressed(true)
+            triggerHaptic()
+            playClickIfEnabled()
+
+            if hit.button.showsCallout, let val = hit.button.keyValue {
+                let frameInCanvas = hit.button.convert(hit.button.bounds, to: canvasView)
+                keyCallout.show(text: val, above: frameInCanvas, in: canvasView.bounds, isLight: palette.isLight)
+            }
+
+            // Long-press secondary punctuation only when a single finger is resting cleanly
+            if !multiTouchInCurrentBurst,
+               page == .letters,
+               settings.longPressSymbols,
+               let alt = hit.button.secondaryValue,
+               !alt.isEmpty {
+                let targetID = id
+                longPressTimer = Timer.scheduledTimer(withTimeInterval: 0.24, repeats: false) { [weak self] _ in
+                    guard let self,
+                          !self.isGlideActive,
+                          !self.multiTouchInCurrentBurst,
+                          let current = self.trackedCharTouches[targetID] else { return }
+                    self.isLongPressSymbolActive = true
+                    self.triggerHaptic()
+                    let frameInCanvas = current.button.convert(current.button.bounds, to: self.canvasView)
+                    self.keyCallout.show(text: alt, above: frameInCanvas, in: self.canvasView.bounds, isLight: self.palette.isLight)
+                }
+            }
+        }
+    }
+
+    private func handleGridTouchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            let id = ObjectIdentifier(touch)
+            let pt = touch.location(in: keyGridContainer)
+
+            if isGlideActive, glideTouchID == id {
+                glidePoints.append(pt)
+                swipeTrailView.appendPoint(pt)
+                continue
+            }
+
+            guard var entry = trackedCharTouches[id] else { continue }
+            let stepDist = hypot(pt.x - entry.lastPoint.x, pt.y - entry.lastPoint.y)
+            entry.pathLength += stepDist
+            entry.lastPoint = pt
+            trackedCharTouches[id] = entry
+
+            let movedFromStart = hypot(pt.x - entry.startPoint.x, pt.y - entry.startPoint.y)
+            if movedFromStart >= 10.0 {
+                stopLongPressTimer()
+            }
+
+            // Scale glide travel proportionally across SE One-Handed (25pt pitch) -> Pro Max / Landscape (58pt pitch)
+            let minPath = max(44.0, min(86.0, currentKeyPitch * 1.75))
+            let minDisplacement = max(26.0, min(50.0, currentKeyPitch * 1.02))
+            let touchDuration = touch.timestamp - entry.startTime
+            if settings.swipeTyping,
+               page == .letters,
+               entry.startedOnLetterRow,
+               !multiTouchInCurrentBurst,
+               trackedCharTouches.count == 1,
+               touchDuration >= 0.135,
+               entry.pathLength >= minPath,
+               movedFromStart >= minDisplacement {
+                stopLongPressTimer()
+                isLongPressSymbolActive = false
+                entry.button.setPressed(false)
+                trackedCharTouches.removeValue(forKey: id)
+                charTouchOrder.removeAll { $0 == id }
+                keyCallout.hide()
+
+                isGlideActive = true
+                glideTouchID = id
+                glideOriginButton = entry.button
+                glideStartTime = entry.startTime
+                glidePoints = [entry.startPoint, pt]
+                keyGridContainer.bringSubviewToFront(swipeTrailView)
+                swipeTrailView.appendPoint(entry.startPoint)
+                swipeTrailView.appendPoint(pt)
+            }
+        }
+    }
+
+    private func handleGridTouchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let ordered = touches.sorted { $0.timestamp < $1.timestamp }
+        for touch in ordered {
+            let id = ObjectIdentifier(touch)
+            let pt = touch.location(in: keyGridContainer)
+
+            if isGlideActive, glideTouchID == id {
+                glidePoints.append(pt)
+                swipeTrailView.appendPoint(pt)
+                let totalGlideTime = touch.timestamp - glideStartTime
+                let didCommitSwipe = (totalGlideTime >= 0.16) && commitGlideWord()
+                // Ironclad zero-drop fallback: if swipe yielded no word or was a brief flick, ALWAYS type the origin key!
+                if !didCommitSwipe, let originBtn = glideOriginButton, let val = originBtn.keyValue, !val.isEmpty {
+                    insertCharacterFast(val)
+                }
+                swipeTrailView.fadeOut()
+                isGlideActive = false
+                glideTouchID = nil
+                glideOriginButton = nil
+                glidePoints.removeAll(keepingCapacity: true)
+            } else if let entry = trackedCharTouches.removeValue(forKey: id) {
+                charTouchOrder.removeAll { $0 == id }
+                commitTrackedTouch(entry)
+            }
+        }
+
+        if trackedCharTouches.isEmpty && !isGlideActive {
+            multiTouchInCurrentBurst = false
+        }
+    }
+
+    private func handleGridTouchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            let id = ObjectIdentifier(touch)
+            if isGlideActive, glideTouchID == id {
+                swipeTrailView.fadeOut()
+                isGlideActive = false
+                glideTouchID = nil
+                glidePoints.removeAll(keepingCapacity: true)
+            }
+            if let entry = trackedCharTouches.removeValue(forKey: id) {
+                entry.button.setPressed(false)
+            }
+            charTouchOrder.removeAll { $0 == id }
+        }
+        stopLongPressTimer()
+        isLongPressSymbolActive = false
+        if trackedCharTouches.isEmpty {
+            multiTouchInCurrentBurst = false
+            keyCallout.hide()
+        }
+    }
+
+    private func cancelAllCharTouches() {
+        for (_, entry) in trackedCharTouches {
+            entry.button.setPressed(false)
+        }
+        trackedCharTouches.removeAll()
+        charTouchOrder.removeAll()
+        multiTouchInCurrentBurst = false
+        isGlideActive = false
+        glideTouchID = nil
+        glidePoints.removeAll()
+        springSlideHoveredKey?.setPressed(false)
+        springSlideHoveredKey = nil
+        isModeSpringSlideActive = false
+        didToggleSecondaryDuringSlide = false
+        modeButton.setPressed(false)
+        shiftOrSecondaryButton.setPressed(false)
+    }
+
+    private func commitAllPendingCharacterTouches() {
+        guard !charTouchOrder.isEmpty else { return }
+        let ids = charTouchOrder
+        charTouchOrder.removeAll()
+        for id in ids {
+            if let entry = trackedCharTouches.removeValue(forKey: id) {
+                commitTrackedTouch(entry)
+            }
+        }
+    }
+
+    private func stopLongPressTimer() {
+        longPressTimer?.invalidate()
+        longPressTimer = nil
+    }
+
+    private func commitTrackedTouch(_ entry: ActiveCharTouch) {
+        let useSecondary = isLongPressSymbolActive
+        stopLongPressTimer()
+        isLongPressSymbolActive = false
+        pendingSwipeAlternates = nil
+        lastCommittedSwipeWord = nil
+        lastCaseCycledText = nil
+
+        entry.button.setPressed(false)
+        if trackedCharTouches.isEmpty {
+            keyCallout.hide()
+        }
+
+        let chosen = (useSecondary ? entry.button.secondaryValue : nil) ?? entry.button.keyValue
+        guard let value = chosen, !value.isEmpty else { return }
+        insertCharacterFast(value)
+    }
+
+    private func insertCharacterFast(_ value: String) {
+        isManualShiftActive = false
+        let wasDoubleSpacePeriod = didJustInsertDoubleSpacePeriod
+        didJustInsertDoubleSpacePeriod = false
+
+        let smart = ShadowKeyText.smartInsert(
+            value,
+            before: currentBeforeContext(),
+            afterDoubleSpacePeriod: wasDoubleSpacePeriod
+        )
+        if smart.deleteCount > 0 {
+            for _ in 0..<smart.deleteCount {
+                textDocumentProxy.deleteBackward()
+            }
+        }
+        textDocumentProxy.insertText(smart.insertText)
+        recordSimulatedContext(smart.simulatedBefore)
+
+        updateAutoShiftState(overrideContext: smart.simulatedBefore)
+        schedulePredictionsRefresh()
+    }
+
+    // Ultra-fast 0.04ms case flip after sentence-initial capital (avoids full theme/layer rebuild mid-typing!)
+    private func updateLetterCaseFast() {
+        let upper = (shiftMode != .lower)
+        let letterFont: UIFont = upper
+            ? .systemFont(ofSize: 21, weight: .medium)
+            : .systemFont(ofSize: 22, weight: .regular)
+        for (idx, btn) in row1Buttons.enumerated() where idx < trRow1.count {
+            let v = upper ? ShadowKeyText.upper(trRow1[idx]) : trRow1[idx]
+            btn.keyValue = v
+            btn.text = v
+            btn.font = letterFont
+        }
+        for (idx, btn) in row2Buttons.enumerated() where idx < trRow2.count {
+            let v = upper ? ShadowKeyText.upper(trRow2[idx]) : trRow2[idx]
+            btn.keyValue = v
+            btn.text = v
+            btn.font = letterFont
+        }
+        for (idx, btn) in row3CharButtons.enumerated() where idx < trRow3.count {
+            let v = upper ? ShadowKeyText.upper(trRow3[idx]) : trRow3[idx]
+            btn.keyValue = v
+            btn.text = v
+            btn.font = letterFont
+        }
+        switch shiftMode {
+        case .lower:
+            shiftOrSecondaryButton.setSymbol("shift", pointSize: 18, weight: .semibold)
+            styleSpecialKey(shiftOrSecondaryButton, invertedCapsLock: false)
+        case .shifted:
+            shiftOrSecondaryButton.setSymbol("shift.fill", pointSize: 18, weight: .semibold)
+            styleSpecialKey(shiftOrSecondaryButton, invertedCapsLock: false)
+        case .capsLock:
+            shiftOrSecondaryButton.setSymbol("capslock.fill", pointSize: 18, weight: .semibold)
+            styleSpecialKey(shiftOrSecondaryButton, invertedCapsLock: true)
+        }
+    }
+
+    // MARK: - Shift, Mode, Return, Top Bar Slots
+
+    @objc private func handleShiftOrSecondaryTap(_ sender: KeyControl) {
+        commitAllPendingCharacterTouches()
+        sender.setPressed(true)
+        triggerHaptic()
+        playClickIfEnabled()
+
+        switch page {
+        case .letters:
+            // Feature: Selected text (or just-cycled text) Shift Case Cycling (küçük -> Baş Harf -> BÜYÜK)
+            if let selected = textDocumentProxy.selectedText, !selected.isEmpty {
+                let cycled = ShadowKeyText.cycleCase(selected)
+                lastSimulatedContext = nil
+                textDocumentProxy.insertText(cycled)
+                lastCaseCycledText = cycled
+                refreshPredictionsBar()
+                return
+            } else if let prevCycled = lastCaseCycledText,
+                      currentBeforeContext()?.hasSuffix(prevCycled) == true {
+                lastSimulatedContext = nil
+                for _ in 0..<prevCycled.count {
+                    textDocumentProxy.deleteBackward()
+                }
+                let cycled = ShadowKeyText.cycleCase(prevCycled)
+                textDocumentProxy.insertText(cycled)
+                lastCaseCycledText = cycled
+                refreshPredictionsBar()
+                return
+            }
+
+            predictionWorkItem?.cancel()
+            let now = ProcessInfo.processInfo.systemUptime
+            if shiftMode == .capsLock {
+                shiftMode = .lower
+                isManualShiftActive = false
+            } else if shiftMode == .shifted && (now - lastShiftTapTime) < 0.32 {
+                shiftMode = .capsLock
+                isManualShiftActive = false
+            } else {
+                shiftMode = (shiftMode == .lower) ? .shifted : .lower
+                isManualShiftActive = (shiftMode == .shifted)
+            }
+            lastShiftTapTime = now
+            refreshAllKeysAndTheme()
+
+        case .symbols1:
+            page = .symbols2
+            refreshAllKeysAndTheme()
+
+        case .symbols2:
+            page = .symbols1
+            refreshAllKeysAndTheme()
+        }
+    }
+
+    @objc private func handleModeTouchDown(_ sender: KeyControl, forEvent event: UIEvent?) {
+        commitAllPendingCharacterTouches()
+        sender.setPressed(true)
+        triggerHaptic()
+        playClickIfEnabled()
+
+        if page == .letters {
+            let touch = event?.touches(for: sender)?.first ?? event?.allTouches?.first
+            modeTouchStartPoint = touch?.location(in: keyGridContainer) ?? sender.center
+            isModeSpringSlideActive = true
+            springSlideHoveredKey = nil
+            didToggleSecondaryDuringSlide = false
+            page = .symbols1
+            updateDesiredHeight()
+            refreshAllKeysAndTheme()
+            view.layoutIfNeeded()
+            sender.setPressed(true)
+            selectionFeedback.prepare()
+        } else {
+            isModeSpringSlideActive = false
+            springSlideHoveredKey = nil
+            didToggleSecondaryDuringSlide = false
+            page = .letters
+            updateAutoShiftState()
+            updateDesiredHeight()
+            refreshAllKeysAndTheme()
+        }
+    }
+
+    @objc private func handleModeTouchDrag(_ sender: KeyControl, forEvent event: UIEvent?) {
+        guard isModeSpringSlideActive,
+              let touch = event?.touches(for: sender)?.first ?? event?.allTouches?.first else { return }
+        let pt = touch.location(in: keyGridContainer)
+        updateSpringSlideSelection(at: pt)
+    }
+
+    @objc private func handleModeTouchUp(_ sender: KeyControl, forEvent event: UIEvent?) {
+        sender.setPressed(false)
+        shiftOrSecondaryButton.setPressed(false)
+        didToggleSecondaryDuringSlide = false
+
+        guard isModeSpringSlideActive else { return }
+        if let touch = event?.touches(for: sender)?.first ?? event?.allTouches?.first {
+            updateSpringSlideSelection(at: touch.location(in: keyGridContainer))
+        }
+        isModeSpringSlideActive = false
+        keyCallout.hide()
+
+        if let chosenBtn = springSlideHoveredKey, let val = chosenBtn.keyValue, !val.isEmpty {
+            chosenBtn.setPressed(false)
+            springSlideHoveredKey = nil
+            triggerHaptic()
+            playClickIfEnabled()
+            page = .letters
+            insertCharacterFast(val)
+            updateDesiredHeight()
+            refreshAllKeysAndTheme()
+        }
+    }
+
+    @objc private func handleModeTouchCancel(_ sender: KeyControl) {
+        sender.setPressed(false)
+        shiftOrSecondaryButton.setPressed(false)
+        springSlideHoveredKey?.setPressed(false)
+        springSlideHoveredKey = nil
+        didToggleSecondaryDuringSlide = false
+        isModeSpringSlideActive = false
+        keyCallout.hide()
+    }
+
+    private func updateSpringSlideSelection(at pt: CGPoint) {
+        if modeButton.frame.insetBy(dx: -2, dy: -1).contains(pt)
+            || hypot(pt.x - modeTouchStartPoint.x, pt.y - modeTouchStartPoint.y) < 10.0 {
+            modeButton.setPressed(true)
+            shiftOrSecondaryButton.setPressed(false)
+            didToggleSecondaryDuringSlide = false
+            springSlideHoveredKey?.setPressed(false)
+            springSlideHoveredKey = nil
+            keyCallout.hide()
+            return
+        }
+
+        modeButton.setPressed(false)
+
+        // Sliding across #+= / 123 switches between symbols1 and symbols2 live during the drag!
+        if shiftOrSecondaryButton.frame.insetBy(dx: -2, dy: -2).contains(pt) {
+            springSlideHoveredKey?.setPressed(false)
+            springSlideHoveredKey = nil
+            keyCallout.hide()
+            if !didToggleSecondaryDuringSlide {
+                didToggleSecondaryDuringSlide = true
+                page = (page == .symbols1) ? .symbols2 : .symbols1
+                refreshAllKeysAndTheme()
+                view.layoutIfNeeded()
+                if settings.haptic != .off && hasFullAccess {
+                    selectionFeedback.selectionChanged()
+                    selectionFeedback.prepare()
+                }
+            }
+            shiftOrSecondaryButton.setPressed(true)
+            return
+        } else {
+            didToggleSecondaryDuringSlide = false
+            shiftOrSecondaryButton.setPressed(false)
+        }
+
+        let hovered = nearestSlideSymbolKey(at: pt)
+        if hovered !== springSlideHoveredKey {
+            springSlideHoveredKey?.setPressed(false)
+            springSlideHoveredKey = hovered
+            if let btn = hovered, let val = btn.keyValue {
+                btn.setPressed(true)
+                if settings.haptic != .off && hasFullAccess {
+                    selectionFeedback.selectionChanged()
+                    selectionFeedback.prepare()
+                }
+                let frameInCanvas = btn.convert(btn.bounds, to: canvasView)
+                keyCallout.show(text: val, above: frameInCanvas, in: canvasView.bounds, isLight: palette.isLight)
+            } else {
+                keyCallout.hide()
+            }
+        }
+    }
+
+    private func nearestSlideSymbolKey(at point: CGPoint) -> KeyControl? {
+        if deleteButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
+        if returnButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
+        if point.y > spaceButton.frame.midY + 6 { return nil }
+
+        let pools = [numberButtons, row1Buttons, row2Buttons, row3CharButtons]
+        var bestBtn: KeyControl?
+        var bestDistSq = CGFloat.greatestFiniteMagnitude
+
+        for group in pools {
+            for btn in group where !btn.isHidden {
+                if btn.frame.contains(point) {
+                    return btn
+                }
+                let dx = max(0, max(btn.frame.minX - point.x, point.x - btn.frame.maxX))
+                let dy = max(0, max(btn.frame.minY - point.y, point.y - btn.frame.maxY))
+                let distSq = dx * dx + dy * dy
+                if distSq < bestDistSq {
+                    bestDistSq = distSq
+                    bestBtn = btn
+                }
+            }
+        }
+
+        guard let found = bestBtn, bestDistSq <= (28.0 * 28.0) else { return nil }
+        return found
+    }
+
+    @objc private func handleControlPressDown(_ sender: KeyControl) {
+        commitAllPendingCharacterTouches()
+        sender.setPressed(true)
+        triggerHaptic()
+        playClickIfEnabled()
+    }
+
+    @objc private func handleControlPressUp(_ sender: KeyControl) {
+        sender.setPressed(false)
+    }
+
+    @objc private func handleReturnUpOutside(_ sender: KeyControl, forEvent event: UIEvent?) {
+        sender.setPressed(false)
+        if let touch = event?.touches(for: sender)?.first {
+            let pt = touch.location(in: sender)
+            if sender.bounds.insetBy(dx: -20, dy: -24).contains(pt) {
+                handleReturnTap()
+            }
+        }
+    }
+
+    @objc private func handleReturnTap() {
+        pendingSwipeAlternates = nil
+        lastCommittedSwipeWord = nil
+        lastCaseCycledText = nil
+        isManualShiftActive = false
+        didJustInsertDoubleSpacePeriod = false
+        let before = currentBeforeContext()
+        let rawBefore = before ?? ""
+        let simulated: String
+        if let macro = predictor.exactMacroExpansion(beforeInput: before) {
+            for _ in 0..<macro.triggerLength { textDocumentProxy.deleteBackward() }
+            let inserted = macro.expansion + "\n"
+            textDocumentProxy.insertText(inserted)
+            simulated = String(rawBefore.dropLast(min(rawBefore.count, macro.triggerLength))) + inserted
+        } else {
+            predictor.recordCompletedBeforeSpace(before)
+            textDocumentProxy.insertText("\n")
+            simulated = rawBefore + "\n"
+        }
+        recordSimulatedContext(simulated)
+        updateAutoShiftState(overrideContext: simulated)
+        refreshPredictionsBar()
+    }
+
+    @objc private func handleSlot1Tap() {
+        toggleClipboardView()
+    }
+
+    @objc private func handleSlot2Tap() {
+        if isShowingClipboard { return }
+        if settings.predictiveText {
+            if let slot = middlePredictionSlot {
+                applyPrediction(slot)
+            }
+            return
+        }
+        let clips = store.loadClips()
+        guard let first = clips.first else { return }
+        triggerHaptic()
+        playClickIfEnabled()
+        didJustInsertDoubleSpacePeriod = false
+        let sim = (currentBeforeContext() ?? "") + first.text
+        textDocumentProxy.insertText(first.text)
+        recordSimulatedContext(sim)
+        updateAutoShiftState(overrideContext: sim)
+    }
+
+    @objc private func handleSlot3Tap() {
+        if isShowingClipboard {
+            setClipboardVisible(false)
+            return
+        }
+        if settings.predictiveText {
+            if let slot = rightPredictionSlot {
+                applyPrediction(slot)
+            }
+            return
+        }
+        let clips = store.loadClips()
+        if clips.count >= 2 {
+            triggerHaptic()
+            playClickIfEnabled()
+            didJustInsertDoubleSpacePeriod = false
+            let sim = (currentBeforeContext() ?? "") + clips[1].text
+            textDocumentProxy.insertText(clips[1].text)
+            recordSimulatedContext(sim)
+            updateAutoShiftState(overrideContext: sim)
+        } else {
+            pinSelectionOrPasteboard()
+        }
+    }
+
+    private func applyPrediction(_ slot: PredictionSlot) {
+        guard !slot.display.isEmpty else { return }
+        pendingSwipeAlternates = nil
+        lastCommittedSwipeWord = nil
+        lastCaseCycledText = nil
+        didJustInsertDoubleSpacePeriod = false
+
+        triggerHaptic()
+        playClickIfEnabled()
+
+        isManualShiftActive = false
+        let before = currentBeforeContext()
+        let rawBefore = before ?? ""
+
+        if let otp = slot.consumedOTP {
+            predictor.consumeOTP(otp)
+            textDocumentProxy.insertText(slot.insertion)
+            let sim = rawBefore + slot.insertion
+            recordSimulatedContext(sim)
+            updateAutoShiftState(overrideContext: sim)
+            refreshAllKeysAndTheme()
+            return
+        }
+
+        let parsed = TurkishPredictor.parseContext(before)
+        let simulated: String
+        if slot.isLiteralKeep {
+            textDocumentProxy.insertText(slot.insertion)
+            simulated = rawBefore + slot.insertion
+            predictor.recordWord(parsed.currentPrefix, previousWord: parsed.previousWord, boost: 2, teachSystemChecker: true)
+        } else {
+            for _ in 0..<slot.replaceCount {
+                textDocumentProxy.deleteBackward()
+            }
+            textDocumentProxy.insertText(slot.insertion)
+            simulated = String(rawBefore.dropLast(min(rawBefore.count, slot.replaceCount))) + slot.insertion
+            let cleanWord = slot.insertion.trimmingCharacters(in: .whitespacesAndNewlines)
+            predictor.recordWord(cleanWord, previousWord: parsed.previousWord, boost: 1)
+        }
+        recordSimulatedContext(simulated)
+
+        if page != .letters {
+            page = .letters
+            updateAutoShiftState(overrideContext: simulated)
+            updateDesiredHeight()
+            refreshAllKeysAndTheme()
+        } else {
+            updateAutoShiftState(overrideContext: simulated)
+            schedulePredictionsRefresh()
+        }
+    }
+
+    // MARK: - Spacebar & Cursor Trackpad Scrubbing
+
+    @objc private func handleSpaceDown() {
+        commitAllPendingCharacterTouches()
+        spaceButton.setPressed(true)
+        spaceTouchDownTime = ProcessInfo.processInfo.systemUptime
+        isTrackpadMode = false
+        trackpadAccumulatedX = 0
+        triggerHaptic()
+        playClickIfEnabled()
+    }
+
+    @objc private func handleSpaceUpInside() {
+        pendingSwipeAlternates = nil
+        spaceButton.setPressed(false)
+        guard !isTrackpadMode else {
+            exitTrackpadVisuals()
+            return
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let beforeContext = currentBeforeContext()
+        let rawBefore = beforeContext ?? ""
+        lastCaseCycledText = nil
+        isManualShiftActive = false
+        let simulatedAfter: String
+
+        // 0. Exact User Macro Trigger Auto-Expansion (@@, /iban, /adr)
+        if let macro = predictor.exactMacroExpansion(beforeInput: beforeContext) {
+            for _ in 0..<macro.triggerLength {
+                textDocumentProxy.deleteBackward()
+            }
+            let inserted = macro.expansion + " "
+            textDocumentProxy.insertText(inserted)
+            simulatedAfter = String(rawBefore.dropLast(min(rawBefore.count, macro.triggerLength))) + inserted
+            didJustInsertDoubleSpacePeriod = false
+            lastSpaceTapTime = 0
+        } else if settings.doubleSpacePeriod,
+           (now - lastSpaceTapTime) < 0.30,
+           let before = beforeContext,
+           before.hasSuffix(" "),
+           let prevChar = before.dropLast().last,
+           (prevChar.isLetter || prevChar.isNumber) {
+            textDocumentProxy.deleteBackward()
+            textDocumentProxy.insertText(". ")
+            simulatedAfter = String(before.dropLast()) + ". "
+            didJustInsertDoubleSpacePeriod = true
+            lastSpaceTapTime = 0
+        } else if settings.predictiveText && settings.autoCorrectOnSpace,
+                  let primary = middlePredictionSlot,
+                  primary.replaceCount >= 2 {
+            let parsed = TurkishPredictor.parseContext(beforeContext)
+            for _ in 0..<primary.replaceCount {
+                textDocumentProxy.deleteBackward()
+            }
+            textDocumentProxy.insertText(primary.insertion)
+            simulatedAfter = String(rawBefore.dropLast(min(rawBefore.count, primary.replaceCount))) + primary.insertion
+            let cleanWord = primary.insertion.trimmingCharacters(in: .whitespacesAndNewlines)
+            predictor.recordWord(cleanWord, previousWord: parsed.previousWord)
+            didJustInsertDoubleSpacePeriod = false
+            lastSpaceTapTime = now
+        } else {
+            predictor.recordCompletedBeforeSpace(beforeContext)
+            textDocumentProxy.insertText(" ")
+            simulatedAfter = rawBefore + " "
+            didJustInsertDoubleSpacePeriod = false
+            lastSpaceTapTime = now
+        }
+        recordSimulatedContext(simulatedAfter)
+
+        if page != .letters {
+            page = .letters
+            updateAutoShiftState(overrideContext: simulatedAfter)
+            updateDesiredHeight()
+            refreshAllKeysAndTheme()
+        } else {
+            updateAutoShiftState(overrideContext: simulatedAfter)
+            schedulePredictionsRefresh()
+        }
+    }
+
+    @objc private func handleSpaceUpOutside(_ sender: KeyControl, forEvent event: UIEvent?) {
+        spaceButton.setPressed(false)
+        guard !isTrackpadMode else {
+            exitTrackpadVisuals()
+            return
+        }
+        if let touch = event?.touches(for: sender)?.first {
+            let pt = touch.location(in: sender)
+            if sender.bounds.insetBy(dx: -26, dy: -28).contains(pt) {
+                handleSpaceUpInside()
+            }
+        }
+    }
+
+    @objc private func handleSpaceCancel() {
+        spaceButton.setPressed(false)
+        if isTrackpadMode {
+            exitTrackpadVisuals()
+        }
+    }
+
+    @objc private func handleSpacePan(_ gesture: UIPanGestureRecognizer) {
+        let translation = gesture.translation(in: spaceButton)
+
+        switch gesture.state {
+        case .changed:
+            let heldDuration = ProcessInfo.processInfo.systemUptime - spaceTouchDownTime
+            // Require >=180ms hold before Spacebar turns into Cursor Trackpad so fast "bu akşam" space slaps NEVER drop!
+            if !isTrackpadMode && heldDuration >= 0.18 && abs(translation.x) > 14.0 {
+                isTrackpadMode = true
+                trackpadAccumulatedX = translation.x
+                enterTrackpadVisuals()
+                selectionFeedback.prepare()
+            }
+
+            guard isTrackpadMode else { return }
+            let deltaX = translation.x - trackpadAccumulatedX
+            let stepPt = settings.cursorSpeed.pointsPerCharacter
+            let steps = Int(deltaX / stepPt)
+            if steps != 0 {
+                lastSimulatedContext = nil
+                didJustInsertDoubleSpacePeriod = false
+                textDocumentProxy.adjustTextPosition(byCharacterOffset: steps)
+                trackpadAccumulatedX += CGFloat(steps) * stepPt
+                if settings.haptic != .off && hasFullAccess {
+                    selectionFeedback.selectionChanged()
+                    selectionFeedback.prepare()
+                }
+            }
+
+        case .ended, .cancelled, .failed:
+            spaceButton.setPressed(false)
+            if isTrackpadMode {
+                exitTrackpadVisuals()
+                refreshPredictionsBar()
+            }
+            isTrackpadMode = false
+
+        default:
+            break
+        }
+    }
+
+    private func enterTrackpadVisuals() {
+        spaceCornerBadge.isHidden = true
+        UIView.animate(withDuration: 0.12) {
+            for sub in self.keyGridContainer.subviews where sub !== self.spaceButton {
+                sub.alpha = 0.16
+            }
+        }
+    }
+
+    private func exitTrackpadVisuals() {
+        spaceCornerBadge.isHidden = false
+        UIView.animate(withDuration: 0.14) {
+            for sub in self.keyGridContainer.subviews {
+                sub.alpha = 1.0
+            }
+        }
+    }
+
+    // MARK: - Hold-to-Delete + Swipe-Left Word-by-Word Delete
+
+    @objc private func handleDeleteDown() {
+        pendingSwipeAlternates = nil
+        lastCommittedSwipeWord = nil
+        lastCaseCycledText = nil
+        isDeleteWordScrub = false
+        deleteScrubConsumedX = 0
+        commitAllPendingCharacterTouches()
+        deleteButton.setPressed(true)
+        stopDeleteTimer()
+        deleteRepeatTicks = 0
+        performSingleDelete(withHaptic: true)
+
+        deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.36, repeats: false) { [weak self] _ in
+            guard let self, !self.isDeleteWordScrub else { return }
+            self.startRapidDeleteLoop(interval: 0.082)
+        }
+    }
+
+    @objc private func handleDeleteUp() {
+        deleteButton.setPressed(false)
+        isDeleteWordScrub = false
+        stopDeleteTimer()
+        updateAutoShiftState()
+        refreshPredictionsBar()
+    }
+
+    @objc private func handleDeletePan(_ pan: UIPanGestureRecognizer) {
+        let tx = pan.translation(in: deleteButton).x
+        switch pan.state {
+        case .changed:
+            if !isDeleteWordScrub && tx < -14 {
+                isDeleteWordScrub = true
+                deleteScrubConsumedX = -14
+                stopDeleteTimer()
+                selectionFeedback.prepare()
+                deleteOneWordBackward()
+            } else if isDeleteWordScrub {
+                let leftward = -tx
+                let stepPt: CGFloat = 24.0
+                while leftward - deleteScrubConsumedX >= stepPt {
+                    deleteScrubConsumedX += stepPt
+                    deleteOneWordBackward()
+                }
+            }
+        case .ended, .cancelled, .failed:
+            deleteButton.setPressed(false)
+            isDeleteWordScrub = false
+            stopDeleteTimer()
+            updateAutoShiftState()
+            refreshPredictionsBar()
+        default:
+            break
+        }
+    }
+
+    private func deleteOneWordBackward() {
+        isManualShiftActive = false
+        didJustInsertDoubleSpacePeriod = false
+        guard let before = currentBeforeContext(), !before.isEmpty else { return }
+        var chars = Array(before)
+        var deleteCount = 0
+
+        while let last = chars.last, last.isWhitespace, deleteCount < 8 {
+            chars.removeLast()
+            deleteCount += 1
+        }
+        if let last = chars.last {
+            let deletingLetters = last.isLetter || last.isNumber
+            while let cur = chars.last, deleteCount < 36 {
+                if cur.isWhitespace { break }
+                if deletingLetters && !(cur.isLetter || cur.isNumber || cur == "'" || cur == "’") { break }
+                if !deletingLetters && (cur.isLetter || cur.isNumber) { break }
+                chars.removeLast()
+                deleteCount += 1
+            }
+        }
+        guard deleteCount > 0 else { return }
+        for _ in 0..<deleteCount {
+            textDocumentProxy.deleteBackward()
+        }
+        let remaining = String(chars)
+        recordSimulatedContext(remaining)
+        updateAutoShiftState(overrideContext: remaining)
+        if settings.haptic != .off && hasFullAccess {
+            selectionFeedback.selectionChanged()
+            selectionFeedback.prepare()
+        }
+        refreshPredictionsBar()
+    }
+
+    private func startRapidDeleteLoop(interval: TimeInterval) {
+        stopDeleteTimer()
+        deleteTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.deleteRepeatTicks += 1
+            if self.deleteRepeatTicks == 14 {
+                self.startRapidDeleteLoop(interval: 0.044)
+                return
+            }
+            if self.deleteRepeatTicks > 30 {
+                self.textDocumentProxy.deleteBackward()
+                self.textDocumentProxy.deleteBackward()
+            } else {
+                self.performSingleDelete(withHaptic: self.deleteRepeatTicks % 2 == 0)
+            }
+        }
+    }
+
+    private func stopDeleteTimer() {
+        deleteTimer?.invalidate()
+        deleteTimer = nil
+    }
+
+    private func performSingleDelete(withHaptic: Bool) {
+        isManualShiftActive = false
+        didJustInsertDoubleSpacePeriod = false
+        if withHaptic {
+            if deleteRepeatTicks == 0 {
+                triggerHaptic()
+                playClickIfEnabled()
+            } else if settings.haptic != .off && hasFullAccess {
+                lightImpact.impactOccurred(intensity: 0.55)
+            }
+        }
+        if let cur = currentBeforeContext(), !cur.isEmpty {
+            recordSimulatedContext(String(cur.dropLast()))
+        } else {
+            lastSimulatedContext = nil
+        }
+        textDocumentProxy.deleteBackward()
+    }
+
+    // MARK: - Auto Shift
+
+    private func updateAutoShiftState(overrideContext: String? = nil) {
+        guard page == .letters, shiftMode != .capsLock else { return }
+        if isManualShiftActive && shiftMode == .shifted { return }
+        guard settings.autoCapitalize else {
+            if shiftMode == .shifted {
+                shiftMode = .lower
+                updateLetterCaseFast()
+            }
+            return
+        }
+        if let capType = textDocumentProxy.autocapitalizationType, capType == UITextAutocapitalizationType.none {
+            if shiftMode != .lower {
+                shiftMode = .lower
+                updateLetterCaseFast()
+            }
+            return
+        }
+
+        let context = overrideContext ?? currentBeforeContext()
+        let shouldCap = ShadowKeyText.shouldAutoCapitalize(before: context)
+        let target: ShiftMode = shouldCap ? .shifted : .lower
+        if shiftMode != target {
+            shiftMode = target
+            updateLetterCaseFast()
+        }
+    }
+
+    // MARK: - Clipboard Capture & Quick Paste
+
+    @objc private func handlePasteboardChange() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.handlePasteboardChange()
+            }
+            return
+        }
+        syncClipboardIfNeeded()
+        predictor.refreshClipboardOTP()
+        if isShowingClipboard {
+            clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: palette.isLight)
+        }
+        refreshAllKeysAndTheme()
+    }
+
+    private func syncClipboardIfNeeded() {
+        guard hasFullAccess else { return }
+        let pb = UIPasteboard.general
+        let currentChange = pb.changeCount
+        guard currentChange != store.lastPasteboardChangeCount else { return }
+        guard pb.hasStrings, let copied = pb.string else {
+            store.lastPasteboardChangeCount = currentChange
+            return
+        }
+        store.captureClipboardString(copied, changeCount: currentChange)
+    }
+
+    @objc private func toggleClipboardView() {
+        triggerHaptic()
+        setClipboardVisible(!isShowingClipboard)
+    }
+
+    private func setClipboardVisible(_ visible: Bool) {
+        isShowingClipboard = visible
+        if visible {
+            syncClipboardIfNeeded()
+            clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: palette.isLight)
+        }
+        keyGridContainer.isHidden = visible
+        clipboardPanel.isHidden = !visible
+        keyCallout.hide()
+        refreshAllKeysAndTheme()
+    }
+
+    private func pinSelectionOrPasteboard() {
+        triggerHaptic()
+        if let selected = textDocumentProxy.selectedText, !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            store.upsertSnippet(title: nil, text: selected, isPinned: true)
+        } else if hasFullAccess, UIPasteboard.general.hasStrings, let str = UIPasteboard.general.string {
+            store.upsertSnippet(title: nil, text: str, isPinned: true)
+        }
+        if isShowingClipboard {
+            clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: palette.isLight)
+        }
+        refreshAllKeysAndTheme()
+    }
+
+    // MARK: - Glide Word Commit
+
+    @discardableResult
+    private func commitGlideWord() -> Bool {
+        isManualShiftActive = false
+        didJustInsertDoubleSpacePeriod = false
+        let before = currentBeforeContext()
+        let allCaps = (shiftMode == .capsLock)
+        let shouldCap = allCaps || shiftMode == .shifted || (settings.autoCapitalize && ShadowKeyText.shouldAutoCapitalize(before: before))
+
+        let decoded = swipeDecoder.decode(
+            rawPath: glidePoints,
+            predictor: predictor,
+            capitalize: shouldCap,
+            allCaps: allCaps
+        )
+        guard let winner = decoded.first, !winner.isEmpty else { return false }
+
+        triggerHaptic()
+        playClickIfEnabled()
+
+        var needsLeadingSpace = false
+        if let lastChar = before?.last {
+            if lastChar.isLetter || lastChar.isNumber || "),.!?;:\"'…".contains(lastChar) {
+                needsLeadingSpace = true
+            }
+        }
+        if needsLeadingSpace {
+            textDocumentProxy.insertText(" ")
+        }
+        textDocumentProxy.insertText(winner)
+        let simulated = (before ?? "") + (needsLeadingSpace ? " " : "") + winner
+        recordSimulatedContext(simulated)
+
+        let parsedPrev = TurkishPredictor.parseContext(before).previousWord
+        predictor.recordWord(winner, previousWord: parsedPrev, boost: 1)
+
+        if shiftMode == .shifted {
+            shiftMode = .lower
+        }
+        updateAutoShiftState(overrideContext: simulated)
+
+        let wLen = winner.count
+        let alt1 = decoded.count > 1 ? decoded[1] : ""
+        let alt2 = decoded.count > 2 ? decoded[2] : ""
+        let bestRightAlt = !alt1.isEmpty ? alt1 : alt2
+        lastCommittedSwipeWord = winner
+        pendingSwipeAlternates = [
+            PredictionSlot(display: alt2, insertion: alt2 + " ", replaceCount: alt2.isEmpty ? 0 : wLen),
+            PredictionSlot(display: winner, insertion: " ", replaceCount: 0, isPrimary: true, isLiteralKeep: true),
+            PredictionSlot(display: bestRightAlt, insertion: bestRightAlt + " ", replaceCount: bestRightAlt.isEmpty ? 0 : wLen)
+        ]
+        refreshAllKeysAndTheme()
+        return true
+    }
+
+    @objc private func handleRightOneHandLongPress(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began else { return }
+        returnButton.setPressed(false)
+        setOneHandedMode(settings.oneHandedMode == .right ? .off : .right)
+    }
+
+    @objc private func handleOneHandExpand() {
+        setOneHandedMode(.off)
+    }
+
+    @objc private func handleOneHandSwapSide() {
+        setOneHandedMode(settings.oneHandedMode == .right ? .left : .right)
+    }
+
+    private func setOneHandedMode(_ mode: OneHandedMode) {
+        triggerHaptic()
+        settings.oneHandedMode = mode
+        store.saveSettings(settings)
+        UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut]) {
+            self.refreshAllKeysAndTheme()
+            self.view.layoutIfNeeded()
+        }
+    }
+
+    // MARK: - Haptics & Audio
+
+    private func prepareHaptics() {
+        guard hasFullAccess, settings.haptic != .off else { return }
+        switch settings.haptic {
+        case .tok: rigidImpact.prepare()
+        case .heavy: heavyImpact.prepare()
+        case .medium: mediumImpact.prepare()
+        case .light: lightImpact.prepare()
+        case .off: break
+        }
+    }
+
+    private func triggerHaptic() {
+        guard hasFullAccess else { return }
+        switch settings.haptic {
+        case .off:
+            break
+        case .tok:
+            rigidImpact.impactOccurred(intensity: 0.95)
+            rigidImpact.prepare()
+        case .heavy:
+            heavyImpact.impactOccurred(intensity: 0.90)
+            heavyImpact.prepare()
+        case .medium:
+            mediumImpact.impactOccurred(intensity: 0.75)
+            mediumImpact.prepare()
+        case .light:
+            lightImpact.impactOccurred(intensity: 0.55)
+            lightImpact.prepare()
+        }
+    }
+
+    private func playClickIfEnabled() {
+        guard settings.keyClickSound, hasFullAccess else { return }
+        UIDevice.current.playInputClick()
+    }
+}
+
+// MARK: - Top-Expanded Hitbox Container (allows pulled-up -9pt top bar slots to receive all taps)
+
+private final class PassthroughTopView: UIView {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let expanded = bounds.inset(by: UIEdgeInsets(top: -14, left: 0, bottom: 0, right: 0))
+        return expanded.contains(point)
+    }
+}
+
+// MARK: - Direct Multi-Touch Grid Container
+
+private final class TouchForwardingGridView: UIView {
+    var onTouchesBegan: ((Set<UITouch>, UIEvent?) -> Void)?
+    var onTouchesMoved: ((Set<UITouch>, UIEvent?) -> Void)?
+    var onTouchesEnded: ((Set<UITouch>, UIEvent?) -> Void)?
+    var onTouchesCancelled: ((Set<UITouch>, UIEvent?) -> Void)?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        onTouchesBegan?(touches, event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        onTouchesMoved?(touches, event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        onTouchesEnded?(touches, event)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        onTouchesCancelled?(touches, event)
+    }
+}
+
+// MARK: - Borderless Predictive-Bar Top Slot Control ("Ben | Tamam | Sen" 1:1 style)
+
+private final class TopSlotControl: UIControl {
+    private let label = UILabel()
+    private let iconView = UIImageView()
+
+    override var isHighlighted: Bool {
+        didSet {
+            backgroundColor = isHighlighted ? UIColor(white: 0.5, alpha: 0.22) : .clear
+        }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.cornerRadius = 8
+        layer.cornerCurve = .continuous
+        backgroundColor = .clear
+
+        label.textAlignment = .center
+        label.lineBreakMode = .byTruncatingTail
+        label.numberOfLines = 1
+        label.isUserInteractionEnabled = false
+        addSubview(label)
+
+        iconView.contentMode = .center
+        iconView.isUserInteractionEnabled = false
+        iconView.isHidden = true
+        addSubview(iconView)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(text: String, color: UIColor, weight: UIFont.Weight) {
+        iconView.isHidden = true
+        label.isHidden = false
+        label.text = text
+        label.textColor = color
+        label.font = .systemFont(ofSize: 15.5, weight: weight)
+    }
+
+    func configureIcon(systemName: String, color: UIColor, pointSize: CGFloat = 16.5, weight: UIImage.SymbolWeight = .medium) {
+        label.isHidden = true
+        iconView.isHidden = false
+        iconView.tintColor = color
+        let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+        iconView.image = UIImage(systemName: systemName, withConfiguration: cfg)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        label.frame = bounds.insetBy(dx: 6, dy: 0)
+        iconView.frame = bounds
+    }
+}
+
+// MARK: - 1:1 iOS 27 KeyControl (8.5pt Continuous Squircle + Zero Button-Shape Underlines + Full Gap Hitbox)
+
+private final class KeyControl: UIControl {
+    enum Kind {
+        case character
+        case special
+        case space
+        case returnKey
+    }
+
+    let kind: Kind
+    var keyValue: String?
+    var showsSecondaryHint: Bool = false {
+        didSet { updateHintVisibility() }
+    }
+    var secondaryValue: String? {
+        didSet {
+            hintLabel.text = secondaryValue
+            updateHintVisibility()
+        }
+    }
+    private func updateHintVisibility() {
+        hintLabel.isHidden = !showsSecondaryHint || secondaryValue == nil || secondaryValue?.isEmpty == true
+    }
+    var hintColor: UIColor = UIColor(white: 1, alpha: 0.36) {
+        didSet { hintLabel.textColor = hintColor }
+    }
+    var showsCallout = false
+    var normalColor: UIColor = .black
+    var pressedColor: UIColor = .darkGray
+
+    private let titleLabel = UILabel()
+    private let hintLabel = UILabel()
+    private let symbolView = UIImageView()
+
+    var text: String? {
+        get { titleLabel.text }
+        set {
+            titleLabel.text = newValue
+            titleLabel.isHidden = (newValue == nil)
+        }
+    }
+
+    var font: UIFont {
+        get { titleLabel.font }
+        set { titleLabel.font = newValue }
+    }
+
+    var foregroundColor: UIColor = .white {
+        didSet {
+            titleLabel.textColor = foregroundColor
+            symbolView.tintColor = foregroundColor
+        }
+    }
+
+    init(kind: Kind) {
+        self.kind = kind
+        super.init(frame: .zero)
+        layer.cornerRadius = 8.5
+        layer.cornerCurve = .continuous
+        isExclusiveTouch = false
+        isMultipleTouchEnabled = true
+
+        titleLabel.textAlignment = .center
+        titleLabel.isUserInteractionEnabled = false
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.75
+        addSubview(titleLabel)
+
+        hintLabel.font = .systemFont(ofSize: 9.5, weight: .semibold)
+        hintLabel.textAlignment = .right
+        hintLabel.isUserInteractionEnabled = false
+        hintLabel.isHidden = true
+        addSubview(hintLabel)
+
+        symbolView.contentMode = .center
+        symbolView.isUserInteractionEnabled = false
+        symbolView.isHidden = true
+        addSubview(symbolView)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        titleLabel.frame = bounds.insetBy(dx: 1, dy: 0)
+        hintLabel.frame = CGRect(x: max(0, bounds.width - 14), y: 2, width: 11, height: 11)
+        symbolView.frame = bounds
+    }
+
+    func setSymbol(_ systemName: String, pointSize: CGFloat, weight: UIImage.SymbolWeight) {
+        let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+        symbolView.image = UIImage(systemName: systemName, withConfiguration: cfg)
+        symbolView.isHidden = false
+        titleLabel.isHidden = true
+    }
+
+    func clearSymbol() {
+        symbolView.image = nil
+        symbolView.isHidden = true
+    }
+
+    func setPressed(_ pressed: Bool) {
+        backgroundColor = pressed ? pressedColor : normalColor
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let expanded = bounds.insetBy(dx: -1.5, dy: -2.0)
+        return expanded.contains(point)
+    }
+}
+
+// MARK: - Single Reusable Key Callout
+
+private final class KeyCalloutView: UIView {
+    private let label = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        layer.cornerRadius = 10
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 0.6
+
+        label.font = .systemFont(ofSize: 28, weight: .medium)
+        label.textAlignment = .center
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func show(text: String, above keyFrame: CGRect, in containerBounds: CGRect, isLight: Bool = false) {
+        label.text = text
+        backgroundColor = isLight ? UIColor.white : UIColor(white: 0.28, alpha: 0.98)
+        layer.borderColor = isLight ? UIColor(white: 0.75, alpha: 1).cgColor : UIColor(white: 0.42, alpha: 1).cgColor
+        label.textColor = isLight ? .black : .white
+
+        let w: CGFloat = max(44, keyFrame.width + 16)
+        let h: CGFloat = 50
+        let rawX = keyFrame.midX - w / 2
+        let clampedX = min(max(6, rawX), containerBounds.width - w - 6)
+        let y = keyFrame.minY - h - 4
+
+        frame = CGRect(x: clampedX, y: y, width: w, height: h)
+        label.frame = bounds
+        isHidden = false
+    }
+
+    func hide() {
+        isHidden = true
+    }
+}
+
+// MARK: - 120Hz Smooth Tapering Comet Trail for Swipe-to-Type
+
+private final class SwipeTrailView: UIView {
+    var strokeColor: UIColor = UIColor(white: 1.0, alpha: 0.82)
+    private var recentPoints: [CGPoint] = []
+    private let maxTrailPoints = 26
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = false
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func appendPoint(_ pt: CGPoint) {
+        alpha = 1.0
+        isHidden = false
+        if let last = recentPoints.last, hypot(pt.x - last.x, pt.y - last.y) < 2.5 {
+            return
+        }
+        recentPoints.append(pt)
+        if recentPoints.count > maxTrailPoints {
+            recentPoints.removeFirst(recentPoints.count - maxTrailPoints)
+        }
+        setNeedsDisplay()
+    }
+
+    func fadeOut() {
+        UIView.animate(withDuration: 0.16, animations: {
+            self.alpha = 0.0
+        }, completion: { _ in
+            self.clearImmediately()
+        })
+    }
+
+    func clearImmediately() {
+        recentPoints.removeAll(keepingCapacity: true)
+        isHidden = true
+        setNeedsDisplay()
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard recentPoints.count >= 2, let ctx = UIGraphicsGetCurrentContext() else { return }
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        let total = recentPoints.count
+        for i in 1..<total {
+            let progress = CGFloat(i) / CGFloat(total - 1)
+            let width = 1.2 + 5.2 * progress
+            let segAlpha = 0.08 + 0.78 * (progress * progress)
+            ctx.setStrokeColor(strokeColor.withAlphaComponent(segAlpha).cgColor)
+            ctx.setLineWidth(width)
+            ctx.beginPath()
+            ctx.move(to: recentPoints[i - 1])
+            ctx.addLine(to: recentPoints[i])
+            ctx.strokePath()
+        }
+    }
+}

@@ -1,0 +1,550 @@
+import Foundation
+
+public enum HapticLevel: String, Codable, CaseIterable, Sendable {
+    case off = "off"
+    case light = "light"
+    case medium = "medium"
+    case tok = "tok"
+    case heavy = "heavy"
+
+    public var title: String {
+        switch self {
+        case .off: return "Kapalı"
+        case .light: return "Hafif"
+        case .medium: return "Orta"
+        case .tok: return "Tok (Mekanik)"
+        case .heavy: return "Güçlü"
+        }
+    }
+}
+
+public enum KeyboardTheme: String, Codable, CaseIterable, Sendable {
+    case pureOLED = "pureOLED"
+    case minimalOLED = "minimalOLED"
+    case softGraphite = "softGraphite"
+    case iosDark = "iosDark"
+    case iosLight = "iosLight"
+    case iosAuto = "iosAuto"
+
+    public var title: String {
+        switch self {
+        case .pureOLED: return "Saf OLED Siyah (#000000)"
+        case .minimalOLED: return "Çerçevesiz Saf OLED"
+        case .softGraphite: return "Sade Antrasit"
+        case .iosDark: return "Orijinal iOS Koyu (Liquid Glass)"
+        case .iosLight: return "Orijinal iOS Açık (Liquid Glass)"
+        case .iosAuto: return "Orijinal iOS Otomatik"
+        }
+    }
+}
+
+public enum HeightPreset: String, Codable, CaseIterable, Sendable {
+    case compact = "compact"
+    case standard = "standard"
+    case tall = "tall"
+
+    public var title: String {
+        switch self {
+        case .compact: return "Kompakt"
+        case .standard: return "Standart"
+        case .tall: return "Yüksek"
+        }
+    }
+
+    public var portraitKeyAreaHeight: CGFloat {
+        switch self {
+        case .compact: return 226
+        case .standard: return 244
+        case .tall: return 262
+        }
+    }
+
+    public var landscapeKeyAreaHeight: CGFloat {
+        switch self {
+        case .compact: return 160
+        case .standard: return 172
+        case .tall: return 184
+        }
+    }
+}
+
+public enum CursorSpeed: String, Codable, CaseIterable, Sendable {
+    case precise = "precise"
+    case balanced = "balanced"
+    case fast = "fast"
+
+    public var title: String {
+        switch self {
+        case .precise: return "Hassas"
+        case .balanced: return "Dengeli"
+        case .fast: return "Hızlı"
+        }
+    }
+
+    public var pointsPerCharacter: CGFloat {
+        switch self {
+        case .precise: return 10.5
+        case .balanced: return 8.0
+        case .fast: return 5.5
+        }
+    }
+}
+
+public enum OneHandedMode: String, Codable, CaseIterable, Sendable {
+    case off = "off"
+    case right = "right"
+    case left = "left"
+
+    public var title: String {
+        switch self {
+        case .off: return "Tam Genişlik"
+        case .right: return "Sağa Yaslı (Sağ El)"
+        case .left: return "Sola Yaslı (Sol El)"
+        }
+    }
+}
+
+public struct TextShortcut: Codable, Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var trigger: String
+    public var expansion: String
+
+    public init(id: UUID = UUID(), trigger: String, expansion: String) {
+        self.id = id
+        self.trigger = trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.expansion = expansion.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+public struct ShadowKeySettings: Codable, Equatable, Sendable {
+    public var haptic: HapticLevel = .tok
+    public var keyClickSound: Bool = false
+    public var showNumberRow: Bool = true
+    public var autoCapitalize: Bool = true
+    public var doubleSpacePeriod: Bool = true
+    public var predictiveText: Bool = true
+    public var autoCorrectOnSpace: Bool = false
+    public var swipeTyping: Bool = true
+    public var longPressSymbols: Bool = true
+    public var showSymbolHints: Bool = false
+    public var oneHandedMode: OneHandedMode = .off
+    public var theme: KeyboardTheme = .pureOLED
+    public var heightPreset: HeightPreset = .standard
+    public var cursorSpeed: CursorSpeed = .balanced
+    public var maxHistoryCount: Int = 40
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        haptic = try c.decodeIfPresent(HapticLevel.self, forKey: .haptic) ?? .tok
+        keyClickSound = try c.decodeIfPresent(Bool.self, forKey: .keyClickSound) ?? false
+        showNumberRow = try c.decodeIfPresent(Bool.self, forKey: .showNumberRow) ?? true
+        autoCapitalize = try c.decodeIfPresent(Bool.self, forKey: .autoCapitalize) ?? true
+        doubleSpacePeriod = try c.decodeIfPresent(Bool.self, forKey: .doubleSpacePeriod) ?? true
+        predictiveText = try c.decodeIfPresent(Bool.self, forKey: .predictiveText) ?? true
+        autoCorrectOnSpace = try c.decodeIfPresent(Bool.self, forKey: .autoCorrectOnSpace) ?? false
+        swipeTyping = try c.decodeIfPresent(Bool.self, forKey: .swipeTyping) ?? true
+        longPressSymbols = try c.decodeIfPresent(Bool.self, forKey: .longPressSymbols) ?? true
+        showSymbolHints = try c.decodeIfPresent(Bool.self, forKey: .showSymbolHints) ?? false
+        oneHandedMode = try c.decodeIfPresent(OneHandedMode.self, forKey: .oneHandedMode) ?? .off
+        theme = try c.decodeIfPresent(KeyboardTheme.self, forKey: .theme) ?? .pureOLED
+        heightPreset = try c.decodeIfPresent(HeightPreset.self, forKey: .heightPreset) ?? .standard
+        cursorSpeed = try c.decodeIfPresent(CursorSpeed.self, forKey: .cursorSpeed) ?? .balanced
+        maxHistoryCount = try c.decodeIfPresent(Int.self, forKey: .maxHistoryCount) ?? 40
+    }
+}
+
+public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var text: String
+    public var title: String?
+    public var isPinned: Bool
+    public var createdAt: Date
+
+    public init(id: UUID = UUID(), text: String, title: String? = nil, isPinned: Bool = false, createdAt: Date = Date()) {
+        self.id = id
+        self.text = text
+        let cleanTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.title = (cleanTitle?.isEmpty == false) ? cleanTitle : nil
+        self.isPinned = isPinned
+        self.createdAt = createdAt
+    }
+
+    public var compactIBAN: String? {
+        ShadowKeyText.extractCompactIBAN(from: text)
+    }
+
+    public var extractedOTP: String? {
+        ShadowKeyText.extractOTPCode(from: text)
+    }
+
+    public var badgeLabel: String? {
+        if let title, !title.isEmpty { return title }
+        if compactIBAN != nil { return "IBAN" }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
+            return "Link"
+        }
+        if trimmed.contains("@"), trimmed.contains("."), !trimmed.contains(" ") {
+            return "E-posta"
+        }
+        if extractedOTP != nil {
+            return "Kod"
+        }
+        return nil
+    }
+}
+
+public enum ShadowKeyText {
+    public static let trLocale = Locale(identifier: "tr_TR")
+
+    public static func upper(_ text: String) -> String {
+        text.uppercased(with: trLocale)
+    }
+
+    public static func lower(_ text: String) -> String {
+        text.lowercased(with: trLocale)
+    }
+
+    public static func titleCase(_ text: String) -> String {
+        var result = ""
+        result.reserveCapacity(text.count)
+        var capitalizeNext = true
+        for ch in text {
+            if ch.isWhitespace || ch == "-" || ch == "/" || ch == "(" {
+                result.append(ch)
+                capitalizeNext = true
+            } else if capitalizeNext && ch.isLetter {
+                result.append(contentsOf: upper(String(ch)))
+                capitalizeNext = false
+            } else {
+                result.append(contentsOf: lower(String(ch)))
+            }
+        }
+        return result
+    }
+
+    public static func cycleCase(_ text: String) -> String {
+        let low = lower(text)
+        let up = upper(text)
+        if text == low {
+            return titleCase(text)
+        } else if text != up {
+            return up
+        } else {
+            return low
+        }
+    }
+
+    public static func extractCompactIBAN(from raw: String) -> String? {
+        // Finds Turkish IBAN (TR + 24 digits) even inside longer copied messages or formatted with spaces
+        let upperRaw = raw.uppercased()
+        guard let trRange = upperRaw.range(of: "TR") else { return nil }
+        var idx = trRange.lowerBound
+        while idx < upperRaw.endIndex {
+            if upperRaw[idx] == "T" {
+                let nextIdx = upperRaw.index(after: idx)
+                if nextIdx < upperRaw.endIndex && upperRaw[nextIdx] == "R" {
+                    var digits = ""
+                    var scan = upperRaw.index(after: nextIdx)
+                    while scan < upperRaw.endIndex && digits.count < 24 {
+                        let ch = upperRaw[scan]
+                        if ch.isNumber {
+                            digits.append(ch)
+                        } else if ch == " " || ch == "-" {
+                            // skip separator
+                        } else {
+                            break
+                        }
+                        scan = upperRaw.index(after: scan)
+                    }
+                    if digits.count == 24 {
+                        let afterValid = (scan == upperRaw.endIndex) || (!upperRaw[scan].isNumber && !upperRaw[scan].isLetter)
+                        if afterValid { return "TR" + digits }
+                    }
+                }
+            }
+            idx = upperRaw.index(after: idx)
+        }
+        return nil
+    }
+
+    public static func extractOTPCode(from raw: String) -> String? {
+        if extractCompactIBAN(from: raw) != nil { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if (4...8).contains(trimmed.count), trimmed.allSatisfy(\.isNumber) {
+            return trimmed
+        }
+        let low = lower(trimmed)
+        let otpKeywords = ["kod", "şifre", "sifre", "doğrulama", "dogrulama", "onay", "code", "otp", "pin", "güvenlik", "giriş"]
+        guard otpKeywords.contains(where: { low.contains($0) }) else { return nil }
+
+        // Extract standalone 4..8 digit groups
+        var tokens: [String] = []
+        var current = ""
+        var prevWasAlpha = false
+        for ch in trimmed {
+            if ch.isNumber {
+                if !prevWasAlpha { current.append(ch) }
+            } else {
+                if (4...8).contains(current.count) && !ch.isLetter {
+                    tokens.append(current)
+                }
+                current = ""
+                prevWasAlpha = ch.isLetter
+            }
+        }
+        if (4...8).contains(current.count) { tokens.append(current) }
+
+        // Prefer 6-digit codes first, then 5/4/7/8, filtering obvious years if other candidates exist
+        if let six = tokens.first(where: { $0.count == 6 }) { return six }
+        let nonYear = tokens.filter { !($0.count == 4 && ($0.hasPrefix("19") || $0.hasPrefix("20"))) }
+        return nonYear.first ?? tokens.first
+    }
+
+    public static let snapBackPunctuation: Set<String> = [".", ",", "?", "!", ":", ";", "…"]
+
+    public static func smartInsert(
+        _ value: String,
+        before context: String?,
+        afterDoubleSpacePeriod: Bool = false
+    ) -> (deleteCount: Int, insertText: String, simulatedBefore: String) {
+        let before = context ?? ""
+        guard snapBackPunctuation.contains(value) else {
+            return (0, value, before + value)
+        }
+
+        // Fast 2x Space (which doubleSpacePeriod turned into ". ") + punctuation -> keep 1 space ("kelime .")
+        if afterDoubleSpacePeriod, before.hasSuffix(". "), before.count >= 2 {
+            let base = String(before.dropLast(2))
+            let inserted = " " + value
+            return (2, inserted, base + inserted)
+        }
+
+        // 2 spaces ("kelime  ") + punctuation -> collapse to 1 space without snapping onto word ("kelime .")
+        if before.hasSuffix("  ") {
+            let oneSpace = String(before.dropLast())
+            return (1, value, oneSpace + value)
+        }
+
+        // 1 space ("kelime ") + punctuation -> snap onto end of word ("kelime. ")
+        if before.hasSuffix(" "),
+           let prevChar = before.dropLast().last,
+           (prevChar.isLetter || prevChar.isNumber || ").!?,:;\"'’…".contains(prevChar)) {
+            let trimmed = String(before.dropLast())
+            let inserted = value + " "
+            return (1, inserted, trimmed + inserted)
+        }
+
+        return (0, value, before + value)
+    }
+
+    public static func shouldAutoCapitalize(before context: String?) -> Bool {
+        guard let context, !context.isEmpty else { return true }
+        if context.hasSuffix("\n") { return true }
+        // Require a trailing space after sentence-ending punctuation so "gmail.com" never becomes "gmail.Com"
+        guard context.last == " " else { return false }
+        let trimmed = context.trimmingCharacters(in: .whitespaces)
+        guard let lastChar = trimmed.last else { return true }
+        return lastChar == "." || lastChar == "!" || lastChar == "?" || lastChar == "…"
+    }
+}
+
+public final class ShadowKeyStore {
+    public static let appGroupID = "group.com.sahin.shadowkey"
+    public static let maxItemCharacters = 4_000 // shortcut: truncates >4k char copies to protect 65MB extension ceiling, raise if rich document snippets needed
+
+    private static let settingsKey = "shadowkey.settings.v1"
+    private static let clipsKey = "shadowkey.clips.v1"
+    private static let shortcutsKey = "shadowkey.shortcuts.v1"
+    private static let consumedOTPKey = "shadowkey.otp.consumed"
+    private static let changeCountKey = "shadowkey.pasteboard.changeCount"
+    public static let learnedLanguageKey = "shadowkey.learned.tr.v1"
+
+    private let defaults: UserDefaults
+
+    public static let shared = ShadowKeyStore()
+
+    public init(defaults: UserDefaults? = nil) {
+        self.defaults = defaults ?? UserDefaults(suiteName: Self.appGroupID) ?? .standard
+    }
+
+    public func loadSettings() -> ShadowKeySettings {
+        guard let data = defaults.data(forKey: Self.settingsKey),
+              let decoded = try? JSONDecoder().decode(ShadowKeySettings.self, from: data) else {
+            return ShadowKeySettings()
+        }
+        return decoded
+    }
+
+    public func saveSettings(_ settings: ShadowKeySettings) {
+        guard let data = try? JSONEncoder().encode(settings) else { return }
+        defaults.set(data, forKey: Self.settingsKey)
+    }
+
+    public func loadClips() -> [ClipItem] {
+        guard let data = defaults.data(forKey: Self.clipsKey),
+              let decoded = try? JSONDecoder().decode([ClipItem].self, from: data) else {
+            return []
+        }
+        return sortClips(decoded)
+    }
+
+    public func saveClips(_ items: [ClipItem]) {
+        let sorted = sortClips(items)
+        guard let data = try? JSONEncoder().encode(sorted) else { return }
+        defaults.set(data, forKey: Self.clipsKey)
+    }
+
+    public var lastPasteboardChangeCount: Int {
+        get { defaults.integer(forKey: Self.changeCountKey) }
+        set { defaults.set(newValue, forKey: Self.changeCountKey) }
+    }
+
+    @discardableResult
+    public func captureClipboardString(_ raw: String, changeCount: Int? = nil) -> Bool {
+        if let changeCount {
+            if changeCount == lastPasteboardChangeCount { return false }
+            lastPasteboardChangeCount = changeCount
+        }
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let bounded = raw.count > Self.maxItemCharacters ? String(raw.prefix(Self.maxItemCharacters)) : raw
+
+        var items = loadClips()
+        if let existingIndex = items.firstIndex(where: { $0.text == bounded }) {
+            var existing = items.remove(at: existingIndex)
+            existing.createdAt = Date()
+            items.insert(existing, at: 0)
+            saveClips(items)
+            return true
+        }
+
+        let maxHistory = max(10, loadSettings().maxHistoryCount)
+        items.insert(ClipItem(text: bounded, isPinned: false), at: 0)
+        items = enforceHistoryLimit(items, maxUnpinned: maxHistory)
+        saveClips(items)
+        return true
+    }
+
+    public func upsertSnippet(id: UUID? = nil, title: String?, text: String, isPinned: Bool = true) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let bounded = trimmed.count > Self.maxItemCharacters ? String(trimmed.prefix(Self.maxItemCharacters)) : trimmed
+
+        var items = loadClips()
+        if let id, let idx = items.firstIndex(where: { $0.id == id }) {
+            items[idx].text = bounded
+            let cleanTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            items[idx].title = (cleanTitle?.isEmpty == false) ? cleanTitle : nil
+            items[idx].isPinned = isPinned
+        } else if let idx = items.firstIndex(where: { $0.text == bounded }) {
+            let cleanTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            items[idx].title = (cleanTitle?.isEmpty == false) ? cleanTitle : items[idx].title
+            items[idx].isPinned = isPinned
+            items[idx].createdAt = Date()
+        } else {
+            items.insert(ClipItem(text: bounded, title: title, isPinned: isPinned), at: 0)
+        }
+        items = enforceHistoryLimit(items, maxUnpinned: max(10, loadSettings().maxHistoryCount))
+        saveClips(items)
+    }
+
+    public func togglePin(id: UUID) {
+        var items = loadClips()
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
+        items[idx].isPinned.toggle()
+        saveClips(items)
+    }
+
+    public func deleteClip(id: UUID) {
+        var items = loadClips()
+        items.removeAll { $0.id == id }
+        saveClips(items)
+    }
+
+    public func clearUnpinned() {
+        let pinnedOnly = loadClips().filter(\.isPinned)
+        saveClips(pinnedOnly)
+    }
+
+    public func loadLearnedData() -> Data? {
+        defaults.data(forKey: Self.learnedLanguageKey)
+    }
+
+    public func saveLearnedData(_ data: Data) {
+        defaults.set(data, forKey: Self.learnedLanguageKey)
+    }
+
+    public func resetLearnedWords() {
+        defaults.removeObject(forKey: Self.learnedLanguageKey)
+    }
+
+    // MARK: - Text Shortcut Macros (e.g. @@, /iban, /adr)
+
+    public func loadShortcuts() -> [TextShortcut] {
+        guard let data = defaults.data(forKey: Self.shortcutsKey),
+              let decoded = try? JSONDecoder().decode([TextShortcut].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    public func saveShortcuts(_ shortcuts: [TextShortcut]) {
+        guard let data = try? JSONEncoder().encode(shortcuts) else { return }
+        defaults.set(data, forKey: Self.shortcutsKey)
+    }
+
+    public func upsertShortcut(id: UUID? = nil, trigger: String, expansion: String) {
+        let cleanTrigger = trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanExpansion = expansion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTrigger.isEmpty, !cleanExpansion.isEmpty else { return }
+
+        var list = loadShortcuts()
+        if let id, let idx = list.firstIndex(where: { $0.id == id }) {
+            list[idx].trigger = cleanTrigger
+            list[idx].expansion = cleanExpansion
+        } else if let idx = list.firstIndex(where: { ShadowKeyText.lower($0.trigger) == ShadowKeyText.lower(cleanTrigger) }) {
+            list[idx].trigger = cleanTrigger
+            list[idx].expansion = cleanExpansion
+        } else {
+            list.insert(TextShortcut(trigger: cleanTrigger, expansion: cleanExpansion), at: 0)
+        }
+        saveShortcuts(list)
+    }
+
+    public func deleteShortcut(id: UUID) {
+        var list = loadShortcuts()
+        list.removeAll { $0.id == id }
+        saveShortcuts(list)
+    }
+
+    // MARK: - Fresh Smart OTP Helper
+
+    public func activeFreshOTP(maxAgeSeconds: TimeInterval = 240) -> String? {
+        guard let latest = loadClips().first(where: { !$0.isPinned }) ?? loadClips().first else { return nil }
+        guard Date().timeIntervalSince(latest.createdAt) <= maxAgeSeconds,
+              let otp = latest.extractedOTP else { return nil }
+        let lastConsumed = defaults.string(forKey: Self.consumedOTPKey)
+        if lastConsumed == "\(latest.id.uuidString):\(otp)" { return nil }
+        return otp
+    }
+
+    public func markOTPConsumed(_ otp: String) {
+        if let latest = loadClips().first(where: { $0.extractedOTP == otp }) {
+            defaults.set("\(latest.id.uuidString):\(otp)", forKey: Self.consumedOTPKey)
+        }
+    }
+
+    private func enforceHistoryLimit(_ items: [ClipItem], maxUnpinned: Int) -> [ClipItem] {
+        let pinned = items.filter(\.isPinned)
+        let unpinned = Array(items.filter { !$0.isPinned }.prefix(maxUnpinned))
+        return sortClips(pinned + unpinned)
+    }
+
+    private func sortClips(_ items: [ClipItem]) -> [ClipItem] {
+        let pinned = items.filter(\.isPinned).sorted { $0.createdAt > $1.createdAt }
+        let unpinned = items.filter { !$0.isPinned }.sorted { $0.createdAt > $1.createdAt }
+        return pinned + unpinned
+    }
+}

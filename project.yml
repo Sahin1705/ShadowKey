@@ -1,0 +1,73 @@
+name: ShadowKey
+options:
+  bundleIdPrefix: com.sahin
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    DEVELOPMENT_TEAM: 3C62XN7VC7
+    CODE_SIGN_STYLE: Automatic
+targets:
+  ShadowKey:
+    type: application
+    platform: iOS
+    sources:
+      - path: Shared
+        excludes:
+          - "Resources/**"
+          - "PrivacyInfo.xcprivacy"
+      - path: Shared/Resources/tr_50k.txt
+        buildPhase: resources
+      - path: Shared/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: ShadowKeyApp
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sahin.shadowkey
+        INFOPLIST_FILE: ShadowKeyApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ShadowKeyApp/ShadowKey.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: ShadowKeyKeyboard
+        embed: true
+  ShadowKeyKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Shared
+        excludes:
+          - "Resources/**"
+          - "PrivacyInfo.xcprivacy"
+      - path: Shared/Resources/tr_50k.txt
+        buildPhase: resources
+      - path: Shared/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: ShadowKeyKeyboard
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sahin.shadowkey.keyboard
+        INFOPLIST_FILE: ShadowKeyKeyboard/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ShadowKeyKeyboard/ShadowKeyKeyboard.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1"
+  ShadowKeyTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ShadowKeyTests
+    dependencies:
+      - target: ShadowKey
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sahin.shadowkey.tests
+        GENERATE_INFOPLIST_FILE: YES

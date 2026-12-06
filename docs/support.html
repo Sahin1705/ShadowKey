@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NumBoard — Destek / Support</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f5f7;
+      --card: #ffffff;
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --accent: #0071e3;
+      --border: rgba(0,0,0,0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000000;
+        --card: #1c1c1e;
+        --text: #f5f5f7;
+        --muted: #98989d;
+        --accent: #2997ff;
+        --border: rgba(255,255,255,0.1);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 32px 16px 64px;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      margin-bottom: 20px;
+    }
+    h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -0.02em; }
+    h2 { font-size: 19px; margin: 20px 0 6px; }
+    .muted { color: var(--muted); font-size: 14px; }
+    a { color: var(--accent); text-decoration: none; }
+    .btn {
+      display: inline-block;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      padding: 12px 20px;
+      border-radius: 12px;
+      margin-top: 8px;
+    }
+    nav { margin-bottom: 16px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav><a href="index.html">← NumBoard Ana Sayfa</a> · <a href="privacy.html">Gizlilik Politikası / Privacy Policy</a></nav>
+
+    <div class="card">
+      <h1>NumBoard Destek Merkezi</h1>
+      <p class="muted">Kurulum yardımı, sık sorulan sorular ve geri bildirim</p>
+
+      <h2>NumBoard nasıl etkinleştirilir?</h2>
+      <p>1. iPhone <strong>Ayarlar → Uygulamalar → NumBoard → Klavyeler</strong> menüsünden <strong>NumBoard</strong> ve <strong>Tam Erişim'e İzin Ver</strong> seçeneklerini açın.<br>
+         2. Aynı sayfada <strong>Diğer Uygulamalardan Yapıştırma → İzin Ver</strong> seçeneğini işaretleyin.<br>
+         3. Herhangi bir yazışma ekranında sol alttaki <strong>🌐 Dünya</strong> simgesine basılı tutup NumBoard'u seçin.</p>
+
+      <h2>123 tuşundan hızlı noktalama nasıl yapılır?</h2>
+      <p>Sol alttaki <strong>123</strong> tuşuna basıp parmağınızı kaldırmadan istediğiniz noktalama işaretine sürükleyip bırakın; işaret yazılıp klavye otomatik olarak Türkçe harflere döner.</p>
+
+      <h2>Bize Ulaşın / Contact Support</h2>
+      <p>Öneri, hata bildirimi veya destek talepleriniz için GitHub üzerinden kayıt oluşturabilirsiniz:</p>
+      <a class="btn" href="https://github.com/Sahin1705/ShadowKey/issues">Destek Talebi Oluştur (GitHub Issues)</a>
+    </div>
+  </div>
+</body>
+</html>

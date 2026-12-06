@@ -1,0 +1,2285 @@
+import SwiftUI
+import UIKit
+
+@main
+struct ShadowKeyApp: App {
+    var body: some Scene {
+        WindowGroup {
+            RootTabView()
+        }
+    }
+}
+
+// MARK: - ViewModel
+
+@MainActor
+final class AppViewModel: ObservableObject {
+    @Published var settings: ShadowKeySettings {
+        didSet { store.saveSettings(settings) }
+    }
+    @Published var clips: [ClipItem] = []
+    @Published var shortcuts: [TextShortcut] = []
+    @Published var isKeyboardEnabled = false
+    @Published var toastMessage: String?
+
+    private let store = ShadowKeyStore.shared
+    private var toastTask: Task<Void, Never>?
+
+    init() {
+        self.settings = store.loadSettings()
+        refresh()
+    }
+
+    func refresh() {
+        settings = store.loadSettings()
+        clips = store.loadClips()
+        shortcuts = store.loadShortcuts()
+        checkKeyboardStatus()
+    }
+
+    func checkKeyboardStatus() {
+        let modes = UITextInputMode.activeInputModes
+        isKeyboardEnabled = modes.contains { mode in
+            guard let id = mode.value(forKey: "identifier") as? String else { return false }
+            return id.contains("com.sahin.shadowkey")
+        }
+    }
+
+    func saveSnippet(id: UUID?, title: String, text: String) {
+        store.upsertSnippet(id: id, title: title, text: text, isPinned: true)
+        clips = store.loadClips()
+        notifySuccess(id == nil ? "Sabit metin eklendi" : "Değişiklikler kaydedildi")
+    }
+
+    func togglePin(_ item: ClipItem) {
+        let willPin = !item.isPinned
+        store.togglePin(id: item.id)
+        clips = store.loadClips()
+        notifySuccess(willPin ? "Sabitlenenlere eklendi" : "Sabitleme kaldırıldı")
+    }
+
+    func deleteClip(_ item: ClipItem) {
+        store.deleteClip(id: item.id)
+        clips = store.loadClips()
+        notifySuccess("Metin silindi")
+    }
+
+    func copyText(_ text: String, message: String = "Panoya kopyalandı") {
+        UIPasteboard.general.string = text
+        store.captureClipboardString(text, changeCount: UIPasteboard.general.changeCount)
+        clips = store.loadClips()
+        notifySuccess(message)
+    }
+
+    func clearUnpinned() {
+        store.clearUnpinned()
+        clips = store.loadClips()
+        notifySuccess("Geçmiş temizlendi")
+    }
+
+    func resetLearnedWords() {
+        store.resetLearnedWords()
+        notifySuccess("Kelime hafızası sıfırlandı")
+    }
+
+    func saveShortcut(id: UUID?, trigger: String, expansion: String) {
+        store.upsertShortcut(id: id, trigger: trigger, expansion: expansion)
+        shortcuts = store.loadShortcuts()
+        notifySuccess(id == nil ? "Kısayol eklendi" : "Kısayol güncellendi")
+    }
+
+    func deleteShortcut(_ sc: TextShortcut) {
+        store.deleteShortcut(id: sc.id)
+        shortcuts = store.loadShortcuts()
+        notifySuccess("Kısayol silindi")
+    }
+
+    func playSelectionTap() {
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    func playHapticSample(_ level: HapticLevel) {
+        switch level {
+        case .off:
+            break
+        case .tok:
+            UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.95)
+        case .heavy:
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred(intensity: 0.90)
+        case .medium:
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.75)
+        case .light:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.55)
+        }
+    }
+
+    func openSystemSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    private func notifySuccess(_ text: String) {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        toastTask?.cancel()
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+            toastMessage = text
+        }
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.22)) {
+                toastMessage = nil
+            }
+        }
+    }
+}
+
+// MARK: - Root 4-Tab Navigation
+
+struct RootTabView: View {
+    @StateObject private var vm = AppViewModel()
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("shadowkey.hasCompletedOnboarding.v1") private var hasCompletedOnboarding = false
+
+    @State private var selectedTab = 0
+    @State private var showingFullGuide = false
+    @State private var onboardingInitialStep: OnboardingStep?
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            TabView(selection: $selectedTab) {
+                HomeKeyboardTab(
+                    vm: vm,
+                    onOpenGuide: { showingFullGuide = true },
+                    onOpenSetupDetails: { onboardingInitialStep = .setup }
+                )
+                .tabItem {
+                    Label("Klavyem", systemImage: "keyboard.fill")
+                }
+                .tag(0)
+
+                ClipboardManagerTab(vm: vm, onOpenGuide: { showingFullGuide = true })
+                    .tabItem {
+                        Label("Panom", systemImage: "doc.on.clipboard.fill")
+                    }
+                    .tag(1)
+
+                ShortcutsManagerTab(vm: vm, onOpenGuide: { showingFullGuide = true })
+                    .tabItem {
+                        Label("Kısayollar", systemImage: "text.badge.plus")
+                    }
+                    .tag(2)
+
+                TypingPreferencesTab(
+                    vm: vm,
+                    onOpenGuide: { showingFullGuide = true },
+                    onOpenSetupDetails: { onboardingInitialStep = .setup }
+                )
+                .tabItem {
+                    Label("Ayarlar", systemImage: "gearshape.fill")
+                }
+                .tag(3)
+            }
+
+            if let toast = vm.toastMessage {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                    Text(toast)
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                )
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                .padding(.top, 8)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .allowsHitTesting(false)
+            }
+        }
+        .onAppear {
+            if !hasCompletedOnboarding {
+                onboardingInitialStep = .welcome
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                vm.refresh()
+            }
+        }
+        .sheet(isPresented: $showingFullGuide) {
+            FullFeaturesGuideSheet(
+                vm: vm,
+                onOpenWelcome: {
+                    showingFullGuide = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        onboardingInitialStep = .welcome
+                    }
+                },
+                onOpenSetup: {
+                    showingFullGuide = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        onboardingInitialStep = .setup
+                    }
+                }
+            )
+        }
+        .fullScreenCover(item: $onboardingInitialStep) { startStep in
+            WelcomeOnboardingView(vm: vm, initialStep: startStep) {
+                hasCompletedOnboarding = true
+                onboardingInitialStep = nil
+            }
+        }
+    }
+}
+
+// MARK: - Tab 1: Klavyem (Durum, Canlı Test, Görsel Tema & Boyut)
+
+struct HomeKeyboardTab: View {
+    @ObservedObject var vm: AppViewModel
+    let onOpenGuide: () -> Void
+    let onOpenSetupDetails: () -> Void
+
+    @FocusState private var isTestFocused: Bool
+    @State private var testText = ""
+
+    private let themeColumns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
+    ]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                statusSection
+                liveTrySection
+                visualThemeSection
+                sizeAndHandSection
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("NumBoard")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HelpToolbarButton(action: onOpenGuide)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    if !testText.isEmpty {
+                        Button("Temizle") {
+                            testText = ""
+                        }
+                    }
+                    Spacer()
+                    Button("Klavyeyi Kapat") {
+                        isTestFocused = false
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statusSection: some View {
+        if vm.isKeyboardEnabled {
+            Section {
+                Button {
+                    onOpenSetupDetails()
+                } label: {
+                    HStack(spacing: 14) {
+                        AppleIconBadge(symbol: "checkmark.seal.fill", color: .green)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Klavyeniz Hazır ve Aktif")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text("Kurulum ve izin detayları için dokunun")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+            }
+        } else {
+            Section {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        AppleIconBadge(symbol: "sparkles", color: .blue)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Kurulum Bekleniyor")
+                                .font(.headline)
+                            Text("NumBoard'u etkinleştirmek için adımları izleyin.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    SetupStepRow(number: "1", title: "Klavyelere Ekleyin", detail: "Ayarlar'da NumBoard → Klavyeler menüsünden NumBoard'u açın.")
+                    SetupStepRow(number: "2", title: "Tam Erişimi Açın", detail: "Titreşim, ses ve pano geçmişi için \"Tam Erişim'e İzin Ver\"i açın.")
+                    SetupStepRow(number: "3", title: "Yapıştırma İznini Açın", detail: "\"Diğer Uygulamalardan Yapıştırma → İzin Ver\" seçerek uyarıyı kapatın.")
+
+                    HStack(spacing: 10) {
+                        Button {
+                            onOpenSetupDetails()
+                        } label: {
+                            Text("Detaylı Rehber")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            vm.openSystemSettings()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("Ayarları Aç")
+                                    .font(.subheadline.weight(.semibold))
+                                Image(systemName: "arrow.up.right")
+                                    .font(.caption.weight(.bold))
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+        }
+    }
+
+    private var liveTrySection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.top, 2)
+
+                    TextField("Buraya dokunup yazmayı hemen deneyin…", text: $testText, axis: .vertical)
+                        .focused($isTestFocused)
+                        .lineLimit(2...5)
+                        .font(.body)
+
+                    if !testText.isEmpty {
+                        Button {
+                            testText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+        } header: {
+            HStack {
+                Text("Hemen Deneyin")
+                Spacer()
+                if isTestFocused {
+                    Button("Bitti") {
+                        isTestFocused = false
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .textCase(nil)
+                }
+            }
+        } footer: {
+            Text("Yaptığınız görünüm ve yazım değişikliklerini bu kutuda anında test edebilirsiniz.")
+        }
+    }
+
+    private var visualThemeSection: some View {
+        Section {
+            LazyVGrid(columns: themeColumns, spacing: 12) {
+                ForEach(ThemeCardSpec.all) { spec in
+                    ThemePreviewCard(
+                        spec: spec,
+                        isSelected: vm.settings.theme == spec.theme
+                    ) {
+                        vm.playSelectionTap()
+                        vm.settings.theme = spec.theme
+                        refreshOpenTestKeyboardIfNeeded()
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+        } header: {
+            Text("Klavye Rengi")
+        } footer: {
+            Text("Gözünüze en rahat gelen görünümü seçmek için üzerine dokunun.")
+        }
+    }
+
+    private var sizeAndHandSection: some View {
+        Section("Tuş Boyutu ve Tek El Kullanımı") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    AppleIconBadge(symbol: "textformat.size", color: .indigo)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Klavye Boyutu")
+                            .font(.body.weight(.medium))
+                        Text("Daha rahat basmak için Büyük seçeneğini kullanın")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    ChoicePillButton(title: "Küçük", icon: nil, isSelected: vm.settings.heightPreset == .compact) {
+                        vm.playSelectionTap()
+                        vm.settings.heightPreset = .compact
+                        refreshOpenTestKeyboardIfNeeded()
+                    }
+                    ChoicePillButton(title: "Normal", icon: nil, isSelected: vm.settings.heightPreset == .standard) {
+                        vm.playSelectionTap()
+                        vm.settings.heightPreset = .standard
+                        refreshOpenTestKeyboardIfNeeded()
+                    }
+                    ChoicePillButton(title: "Büyük", icon: nil, isSelected: vm.settings.heightPreset == .tall) {
+                        vm.playSelectionTap()
+                        vm.settings.heightPreset = .tall
+                        refreshOpenTestKeyboardIfNeeded()
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    AppleIconBadge(symbol: "hand.raised.fill", color: .teal)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Tek El Modu")
+                            .font(.body.weight(.medium))
+                        Text("Başparmağınızla tek elle rahat yetişmek için yaslayın")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    ChoicePillButton(title: "Sol El", icon: "chevron.left", isSelected: vm.settings.oneHandedMode == .left) {
+                        vm.playSelectionTap()
+                        vm.settings.oneHandedMode = .left
+                        refreshOpenTestKeyboardIfNeeded()
+                    }
+                    ChoicePillButton(title: "Tam Ekran", icon: nil, isSelected: vm.settings.oneHandedMode == .off) {
+                        vm.playSelectionTap()
+                        vm.settings.oneHandedMode = .off
+                        refreshOpenTestKeyboardIfNeeded()
+                    }
+                    ChoicePillButton(title: "Sağ El", icon: "chevron.right", isSelected: vm.settings.oneHandedMode == .right) {
+                        vm.playSelectionTap()
+                        vm.settings.oneHandedMode = .right
+                        refreshOpenTestKeyboardIfNeeded()
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
+    private func refreshOpenTestKeyboardIfNeeded() {
+        guard isTestFocused else { return }
+        isTestFocused = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            isTestFocused = true
+        }
+    }
+}
+
+// MARK: - Tab 2: Panom (IBAN, Sabit Metinler ve Kopyalananlar)
+
+struct ClipboardManagerTab: View {
+    @ObservedObject var vm: AppViewModel
+    let onOpenGuide: () -> Void
+    @State private var filterPinnedOnly = false
+    @State private var editorItem: SnippetDraft?
+    @State private var clipPendingDelete: ClipItem?
+    @State private var confirmingClearHistory = false
+
+    private var pinnedCount: Int {
+        vm.clips.filter(\.isPinned).count
+    }
+
+    private var unpinnedCount: Int {
+        vm.clips.filter { !$0.isPinned }.count
+    }
+
+    private var displayedClips: [ClipItem] {
+        filterPinnedOnly ? vm.clips.filter(\.isPinned) : vm.clips
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button {
+                        editorItem = SnippetDraft()
+                    } label: {
+                        HStack(spacing: 14) {
+                            AppleIconBadge(symbol: "plus", color: .blue)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Yeni Sabit Metin Ekle")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
+                                Text("IBAN, açık adres veya sık kullandığınız bilgiler")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+
+                if !vm.clips.isEmpty {
+                    Section {
+                        Picker("Görünüm", selection: $filterPinnedOnly) {
+                            Text("Tümü (\(vm.clips.count))").tag(false)
+                            Text("Sabitlenenler (\(pinnedCount))").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
+                    }
+                }
+
+                if displayedClips.isEmpty {
+                    Section {
+                        VStack(spacing: 12) {
+                            Image(systemName: filterPinnedOnly ? "pin.slash" : "doc.on.clipboard")
+                                .font(.system(size: 38))
+                                .foregroundStyle(.secondary)
+                            Text(filterPinnedOnly ? "Sabitlenmiş Metin Yok" : "Panonuz Henüz Boş")
+                                .font(.headline)
+                            Text("IBAN numaranızı veya ev adresinizi buraya ekleyin; klavyedeki pano tuşundan her yerde tek dokunuşla yapıştırın.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                    }
+                } else {
+                    Section(filterPinnedOnly ? "Sabitlenen Metinler" : "Kayıtlı Metinler") {
+                        ForEach(displayedClips) { item in
+                            ClipCardRow(
+                                item: item,
+                                onCopy: {
+                                    vm.copyText(item.text)
+                                },
+                                onCopyCompactIBAN: item.compactIBAN.map { compact in
+                                    { vm.copyText(compact, message: "Boşluksuz IBAN kopyalandı") }
+                                },
+                                onTogglePin: {
+                                    vm.togglePin(item)
+                                },
+                                onEdit: {
+                                    editorItem = SnippetDraft(from: item)
+                                },
+                                onDelete: {
+                                    if item.isPinned {
+                                        clipPendingDelete = item
+                                    } else {
+                                        vm.deleteClip(item)
+                                    }
+                                }
+                            )
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    if item.isPinned {
+                                        clipPendingDelete = item
+                                    } else {
+                                        vm.deleteClip(item)
+                                    }
+                                } label: {
+                                    Label("Sil", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if unpinnedCount > 0 {
+                    Section {
+                        Button(role: .destructive) {
+                            confirmingClearHistory = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                AppleIconBadge(symbol: "trash.fill", color: .red)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Sabitlenmeyen Geçmişi Temizle")
+                                        .font(.body.weight(.medium))
+                                    Text("Sabitlediğiniz IBAN ve adresler silinmez (\(unpinnedCount) geçici kayıt)")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Panom")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HelpToolbarButton(action: onOpenGuide)
+                }
+            }
+            .sheet(item: $editorItem) { draft in
+                SnippetEditorSheet(draft: draft) { title, bodyText in
+                    vm.saveSnippet(id: draft.existingID, title: title, text: bodyText)
+                }
+            }
+            .confirmationDialog(
+                "Sabit metin silinsin mi?",
+                isPresented: Binding(
+                    get: { clipPendingDelete != nil },
+                    set: { if !$0 { clipPendingDelete = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Sabit Metni Sil", role: .destructive) {
+                    if let target = clipPendingDelete {
+                        vm.deleteClip(target)
+                    }
+                    clipPendingDelete = nil
+                }
+                Button("Vazgeç", role: .cancel) {
+                    clipPendingDelete = nil
+                }
+            } message: {
+                Text("Bu metni sabitlemiştiniz. Silerseniz klavye panonuzdan kaldırılır.")
+            }
+            .confirmationDialog(
+                "Geçici kopyalar temizlensin mi?",
+                isPresented: $confirmingClearHistory,
+                titleVisibility: .visible
+            ) {
+                Button("Geçmişi Temizle", role: .destructive) {
+                    vm.clearUnpinned()
+                }
+                Button("Vazgeç", role: .cancel) {}
+            } message: {
+                Text("Sabitlediğiniz IBAN ve adresler güvende kalır, yalnızca geçici kopyalar silinir.")
+            }
+        }
+    }
+}
+
+// MARK: - Tab 3: Kısayollar (Pratik Hızlı Yazım Şablonları)
+
+struct ShortcutsManagerTab: View {
+    @ObservedObject var vm: AppViewModel
+    let onOpenGuide: () -> Void
+    @State private var editorDraft: ShortcutDraft?
+
+    private struct StarterTemplate: Identifiable {
+        let id: String
+        let trigger: String
+        let label: String
+        let placeholder: String
+        let icon: String
+        let color: Color
+    }
+
+    private let starters: [StarterTemplate] = [
+        StarterTemplate(id: "email", trigger: "@@", label: "E-postam", placeholder: "ornek@gmail.com", icon: "envelope.fill", color: .blue),
+        StarterTemplate(id: "iban", trigger: "/iban", label: "IBAN Numaram", placeholder: "TR00 0000 0000 0000 0000 0000 00", icon: "creditcard.fill", color: .green),
+        StarterTemplate(id: "home", trigger: "/ev", label: "Ev Adresim", placeholder: "Mahalle, sokak, bina ve daire no…", icon: "house.fill", color: .orange),
+        StarterTemplate(id: "phone", trigger: "/tel", label: "Telefonum", placeholder: "05XX XXX XX XX", icon: "phone.fill", color: .purple)
+    ]
+
+    private var unusedStarters: [StarterTemplate] {
+        let existing = Set(vm.shortcuts.map { ShadowKeyText.lower($0.trigger) })
+        return starters.filter { !existing.contains(ShadowKeyText.lower($0.trigger)) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 12) {
+                            AppleIconBadge(symbol: "bolt.fill", color: .orange)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Nasıl Çalışır?")
+                                    .font(.headline)
+                                Text("Kısa kodu yazıp boşluğa basın, uzun metniniz kendiliğinden yazılsın.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        HStack(spacing: 10) {
+                            Text("/iban")
+                                .font(.subheadline.monospaced().weight(.bold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .foregroundStyle(Color.accentColor)
+
+                            Image(systemName: "arrow.right")
+                                .font(.footnote.weight(.bold))
+                                .foregroundStyle(.secondary)
+
+                            Text("TR33 0006 1005…")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                        }
+                        .padding(10)
+                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .padding(.vertical, 4)
+
+                    Button {
+                        editorDraft = ShortcutDraft()
+                    } label: {
+                        HStack(spacing: 14) {
+                            AppleIconBadge(symbol: "plus", color: .blue)
+                            Text("Yeni Kısayol Oluştur")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                            Spacer()
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
+                if !unusedStarters.isEmpty {
+                    Section {
+                        ForEach(unusedStarters) { tpl in
+                            Button {
+                                editorDraft = ShortcutDraft(
+                                    trigger: tpl.trigger,
+                                    placeholderHint: tpl.placeholder,
+                                    focusExpansionImmediately: true
+                                )
+                            } label: {
+                                HStack(spacing: 12) {
+                                    AppleIconBadge(symbol: tpl.icon, color: tpl.color)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(tpl.label) Ekle")
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                        Text("Klavyede \"\(tpl.trigger)\" yazınca otomatik doldurur")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "plus.circle.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }
+                    } header: {
+                        Text("Hazır Şablonlar (Tek Dokunuşla Ekle)")
+                    }
+                }
+
+                if !vm.shortcuts.isEmpty {
+                    Section("Kayıtlı Kısayollarım (\(vm.shortcuts.count))") {
+                        ForEach(vm.shortcuts) { sc in
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(sc.trigger)
+                                        .font(.subheadline.monospaced().weight(.bold))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                        .foregroundStyle(Color.accentColor)
+
+                                    Text(sc.expansion)
+                                        .font(.body)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(3)
+                                }
+
+                                Spacer(minLength: 6)
+
+                                HStack(spacing: 6) {
+                                    Button {
+                                        editorDraft = ShortcutDraft(existing: sc)
+                                    } label: {
+                                        Image(systemName: "pencil")
+                                            .font(.subheadline.weight(.semibold))
+                                            .frame(width: 34, height: 34)
+                                            .background(Color(.tertiarySystemFill), in: Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Düzenle")
+
+                                    Button(role: .destructive) {
+                                        vm.deleteShortcut(sc)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.red)
+                                            .frame(width: 34, height: 34)
+                                            .background(Color.red.opacity(0.12), in: Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Sil")
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    vm.deleteShortcut(sc)
+                                } label: {
+                                    Label("Sil", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Kısayollar")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HelpToolbarButton(action: onOpenGuide)
+                }
+            }
+            .sheet(item: $editorDraft) { draft in
+                ShortcutEditorSheet(draft: draft) { trigger, expansion in
+                    vm.saveShortcut(id: draft.existingID, trigger: trigger, expansion: expansion)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Tab 4: Ayarlar (Sade, Açıklamalı iOS Ayarları)
+
+struct TypingPreferencesTab: View {
+    @ObservedObject var vm: AppViewModel
+    let onOpenGuide: () -> Void
+    let onOpenSetupDetails: () -> Void
+    @State private var confirmingResetWords = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Ses ve Titreşim") {
+                    HStack(spacing: 13) {
+                        AppleIconBadge(symbol: "iphone.radiowaves.left.and.right", color: .orange)
+                        Picker(selection: $vm.settings.haptic) {
+                            ForEach(HapticLevel.allCases, id: \.self) { level in
+                                Text(level.friendlyTitle).tag(level)
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Tuş Titreşimi")
+                                    .font(.body)
+                                Text("Harflere basarken hissedilen dokunuş gücü")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .onChange(of: vm.settings.haptic) { _, newValue in
+                            vm.playHapticSample(newValue)
+                        }
+                    }
+                    .padding(.vertical, 2)
+
+                    AppleSettingToggleRow(
+                        symbol: "speaker.wave.2.fill",
+                        color: .pink,
+                        title: "Tuş Sesi",
+                        subtitle: "Yazarken klasik iPhone klavye tık sesi çıkarır",
+                        isOn: $vm.settings.keyClickSound
+                    )
+                }
+
+                Section("Akıllı Yazım Yardımcıları") {
+                    AppleSettingToggleRow(
+                        symbol: "text.bubble.fill",
+                        color: .blue,
+                        title: "Kelime Önerileri",
+                        subtitle: "Üst şeritte kelime tahminlerini ve gelen SMS kodlarını gösterir",
+                        isOn: $vm.settings.predictiveText
+                    )
+
+                    if vm.settings.predictiveText {
+                        AppleSettingToggleRow(
+                            symbol: "wand.and.stars",
+                            color: .indigo,
+                            title: "Boşlukla Otomatik Düzelt",
+                            subtitle: "Boşluğa basınca yanlış yazılan kelimeyi otomatik düzeltir",
+                            isOn: $vm.settings.autoCorrectOnSpace
+                        )
+                    }
+
+                    AppleSettingToggleRow(
+                        symbol: "hand.draw.fill",
+                        color: .cyan,
+                        title: "Kaydırarak Yazma",
+                        subtitle: "Parmağınızı kaldırmadan harfler üzerinde gezdirerek yazın",
+                        isOn: $vm.settings.swipeTyping
+                    )
+
+                    AppleSettingToggleRow(
+                        symbol: "textformat.abc",
+                        color: .green,
+                        title: "Otomatik Büyük Harf",
+                        subtitle: "Nokta, soru işareti ve yeni satırdan sonra büyük harfle başlar",
+                        isOn: $vm.settings.autoCapitalize
+                    )
+
+                    AppleSettingToggleRow(
+                        symbol: "smallcircle.filled.circle.fill",
+                        color: .teal,
+                        title: "Çift Boşlukla Nokta",
+                        subtitle: "Boşluk tuşuna art arda iki kez basınca nokta koyar",
+                        isOn: $vm.settings.doubleSpacePeriod
+                    )
+                }
+
+                Section("Tuş Düzeni ve İmleç") {
+                    AppleSettingToggleRow(
+                        symbol: "number.square.fill",
+                        color: .purple,
+                        title: "Üstte Rakam Satırı (1–0)",
+                        subtitle: "Harflerin üstünde her zaman rakam tuşlarını gösterir",
+                        isOn: $vm.settings.showNumberRow
+                    )
+
+                    AppleSettingToggleRow(
+                        symbol: "ellipsis.rectangle.fill",
+                        color: .orange,
+                        title: "Basılı Tutunca Noktalama",
+                        subtitle: "Harflere basılı tutarak nokta, virgül ve soru işareti yazın",
+                        isOn: $vm.settings.longPressSymbols
+                    )
+
+                    if vm.settings.longPressSymbols {
+                        AppleSettingToggleRow(
+                            symbol: "character.textbox",
+                            color: .gray,
+                            title: "Tuş Üstünde Sembolleri Göster",
+                            subtitle: "Harflerin sağ üst köşesinde küçük noktalama ipuçları gösterir",
+                            isOn: $vm.settings.showSymbolHints
+                        )
+                    }
+
+                    HStack(spacing: 13) {
+                        AppleIconBadge(symbol: "arrow.left.and.right.square.fill", color: .blue)
+                        Picker(selection: $vm.settings.cursorSpeed) {
+                            ForEach(CursorSpeed.allCases, id: \.self) { speed in
+                                Text(speed.title).tag(speed)
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("İmleç Kaydırma Hızı")
+                                    .font(.body)
+                                Text("Boşluk tuşuna basılı tutup sağa sola çekerken imleç hızı")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+
+                Section("Hafıza ve Sistem") {
+                    HStack(spacing: 13) {
+                        AppleIconBadge(symbol: "clock.arrow.circlepath", color: .teal)
+                        Picker("Pano Kayıt Kapasitesi", selection: $vm.settings.maxHistoryCount) {
+                            Text("20 Kayıt").tag(20)
+                            Text("40 Kayıt").tag(40)
+                            Text("80 Kayıt").tag(80)
+                        }
+                    }
+
+                    Button {
+                        onOpenSetupDetails()
+                    } label: {
+                        HStack(spacing: 13) {
+                            AppleIconBadge(symbol: "checklist", color: .blue)
+                            Text("Kurulum ve İzin Detayları")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+
+                    Button {
+                        vm.openSystemSettings()
+                    } label: {
+                        HStack(spacing: 13) {
+                            AppleIconBadge(symbol: "gear", color: .gray)
+                            Text("iPhone Klavye İzinlerini Aç")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+
+                    if let privacyURL = URL(string: "https://github.com/Sahin1705/ShadowKey/blob/main/PRIVACY_POLICY.md") {
+                        Link(destination: privacyURL) {
+                            HStack(spacing: 13) {
+                                AppleIconBadge(symbol: "hand.raised.fill", color: .indigo)
+                                Text("Gizlilik Politikası")
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: "arrow.up.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+
+                    Button(role: .destructive) {
+                        confirmingResetWords = true
+                    } label: {
+                        HStack(spacing: 13) {
+                            AppleIconBadge(symbol: "arrow.counterclockwise", color: .red)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Öğrenilen Kelimeleri Sıfırla")
+                                    .font(.body)
+                                Text("Klavyenin yazımınızdan öğrendiği kişisel kelimeleri temizler")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Ayarlar")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HelpToolbarButton(action: onOpenGuide)
+                }
+            }
+            .confirmationDialog(
+                "Öğrenilen kelimeler sıfırlansın mı?",
+                isPresented: $confirmingResetWords,
+                titleVisibility: .visible
+            ) {
+                Button("Kelime Hafızasını Sıfırla", role: .destructive) {
+                    vm.resetLearnedWords()
+                }
+                Button("Vazgeç", role: .cancel) {}
+            } message: {
+                Text("Sabit metinleriniz ve kısayollarınız silinmez; yalnızca kişisel kelime tahmin hafızası sıfırlanır.")
+            }
+        }
+    }
+}
+
+// MARK: - Sheets (Sabit Metin, Kısayol, Kurulum Rehberi)
+
+private struct SnippetDraft: Identifiable {
+    let id = UUID()
+    var existingID: UUID?
+    var title: String = ""
+    var bodyText: String = ""
+
+    init() {}
+
+    init(from item: ClipItem) {
+        self.existingID = item.id
+        self.title = item.title ?? ""
+        self.bodyText = item.text
+    }
+}
+
+private struct SnippetEditorSheet: View {
+    let draft: SnippetDraft
+    let onSave: (String, String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedBody: Bool
+    @State private var title: String
+    @State private var bodyText: String
+
+    init(draft: SnippetDraft, onSave: @escaping (String, String) -> Void) {
+        self.draft = draft
+        self.onSave = onSave
+        _title = State(initialValue: draft.title)
+        _bodyText = State(initialValue: draft.bodyText)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Örn: Ziraat IBAN, Ev Adresim, İş E-postam", text: $title)
+                        .font(.body)
+                } header: {
+                    Text("Başlık (İsteğe Bağlı)")
+                } footer: {
+                    Text("Panoda kolayca tanımanız için kısa bir isim verebilirsiniz.")
+                }
+
+                Section {
+                    TextField("TR00 0000… veya kaydetmek istediğiniz metni yazın", text: $bodyText, axis: .vertical)
+                        .focused($focusedBody)
+                        .lineLimit(4...8)
+                        .font(.body)
+
+                    if UIPasteboard.general.hasStrings, bodyText.isEmpty {
+                        PasteButton(payloadType: String.self) { strings in
+                            if let first = strings.first {
+                                bodyText = first
+                            }
+                        }
+                        .buttonBorderShape(.capsule)
+                    }
+                } header: {
+                    Text("Kaydedilecek Metin")
+                }
+            }
+            .navigationTitle(draft.existingID == nil ? "Sabit Metin Ekle" : "Sabit Metni Düzenle")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Vazgeç") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kaydet") {
+                        onSave(title, bodyText)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear {
+                if draft.existingID == nil {
+                    focusedBody = true
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct ShortcutDraft: Identifiable {
+    let id = UUID()
+    var existingID: UUID?
+    var trigger: String = ""
+    var expansion: String = ""
+    var placeholderHint: String = "Tam e-posta, IBAN veya açık adresinizi yazın…"
+    var focusExpansionImmediately = false
+
+    init() {}
+
+    init(trigger: String, placeholderHint: String, focusExpansionImmediately: Bool) {
+        self.trigger = trigger
+        self.placeholderHint = placeholderHint
+        self.focusExpansionImmediately = focusExpansionImmediately
+    }
+
+    init(existing: TextShortcut) {
+        self.existingID = existing.id
+        self.trigger = existing.trigger
+        self.expansion = existing.expansion
+    }
+}
+
+private struct ShortcutEditorSheet: View {
+    let draft: ShortcutDraft
+    let onSave: (String, String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedField: Field?
+    @State private var trigger: String
+    @State private var expansion: String
+
+    private enum Field {
+        case trigger
+        case expansion
+    }
+
+    init(draft: ShortcutDraft, onSave: @escaping (String, String) -> Void) {
+        self.draft = draft
+        self.onSave = onSave
+        _trigger = State(initialValue: draft.trigger)
+        _expansion = State(initialValue: draft.expansion)
+    }
+
+    private var canSave: Bool {
+        !trigger.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !expansion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Örn: @@, /iban, /ev, /tel", text: $trigger)
+                        .focused($focusedField, equals: .trigger)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.body.monospaced().weight(.semibold))
+                } header: {
+                    Text("Kısa Kod")
+                } footer: {
+                    Text("Klavyede bu kısa kodu yazıp boşluğa bastığınızda aşağıdaki metne dönüşür.")
+                }
+
+                Section {
+                    TextField(draft.placeholderHint, text: $expansion, axis: .vertical)
+                        .focused($focusedField, equals: .expansion)
+                        .lineLimit(3...7)
+                        .font(.body)
+
+                    if UIPasteboard.general.hasStrings, expansion.isEmpty {
+                        PasteButton(payloadType: String.self) { strings in
+                            if let first = strings.first {
+                                expansion = first
+                            }
+                        }
+                        .buttonBorderShape(.capsule)
+                    }
+                } header: {
+                    Text("Yerine Yazılacak Uzun Metin")
+                }
+            }
+            .navigationTitle(draft.existingID == nil ? "Kısayol Ekle" : "Kısayolu Düzenle")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Vazgeç") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kaydet") {
+                        onSave(trigger, expansion)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(!canSave)
+                }
+            }
+            .onAppear {
+                focusedField = draft.focusExpansionImmediately ? .expansion : .trigger
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - First-Launch Welcome Onboarding & Detailed Setup Menu
+
+enum OnboardingStep: String, Identifiable {
+    case welcome
+    case setup
+
+    var id: String { rawValue }
+}
+
+private struct HelpToolbarButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "questionmark.circle")
+                .font(.title3)
+        }
+        .accessibilityLabel("Tüm Özellikler ve Kullanım Rehberi")
+    }
+}
+
+private struct WelcomeOnboardingView: View {
+    @ObservedObject var vm: AppViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var step: OnboardingStep
+    let onFinish: () -> Void
+
+    init(vm: AppViewModel, initialStep: OnboardingStep, onFinish: @escaping () -> Void) {
+        self.vm = vm
+        _step = State(initialValue: initialStep)
+        self.onFinish = onFinish
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch step {
+                case .welcome:
+                    welcomePage
+                case .setup:
+                    setupDetailsPage
+                }
+            }
+            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if step == .setup {
+                        Button("Geri") {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                step = .welcome
+                            }
+                        }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(step == .welcome ? "Atla" : "Kapat") {
+                        onFinish()
+                    }
+                    .fontWeight(.medium)
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    vm.refresh()
+                }
+            }
+        }
+    }
+
+    private var welcomePage: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 26) {
+                    VStack(spacing: 14) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color.blue, Color.indigo],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .frame(width: 84, height: 84)
+                                .shadow(color: Color.blue.opacity(0.28), radius: 16, y: 8)
+
+                            Image(systemName: "keyboard.fill")
+                                .font(.system(size: 38, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.top, 18)
+
+                        Text("NumBoard'a\nHoş Geldiniz")
+                            .font(.largeTitle.weight(.bold))
+                            .multilineTextAlignment(.center)
+
+                        Text("Sade, hızlı ve günlük kullanımınızı kolaylaştıran Türkçe iPhone klavyesi.")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    }
+
+                    VStack(alignment: .leading, spacing: 18) {
+                        OnboardingFeatureRow(
+                            symbol: "hand.draw.fill",
+                            color: .blue,
+                            title: "Akıllı Türkçe Yazım ve Kaydırma",
+                            detail: "50.000 kelimelik Türkçe sözlük, kaydırarak yazma ve cümle sonu akıllı noktalama."
+                        )
+                        OnboardingFeatureRow(
+                            symbol: "doc.on.clipboard.fill",
+                            color: .orange,
+                            title: "Akıllı Pano, IBAN ve Kod Cımbızı",
+                            detail: "Kopyaladığınız IBAN numaralarını boşluksuz yapıştırır, gelen SMS doğrulama kodlarını tek dokunuşla sunar."
+                        )
+                        OnboardingFeatureRow(
+                            symbol: "text.badge.plus",
+                            color: .green,
+                            title: "Zaman Kazandıran Kısayollar",
+                            detail: "\"/iban\" veya \"@@\" yazıp boşluğa basın; uzun e-posta ve adresleriniz anında yazılsın."
+                        )
+                        OnboardingFeatureRow(
+                            symbol: "lock.shield.fill",
+                            color: .indigo,
+                            title: "%100 Cihaz İçi Tam Gizlilik",
+                            detail: "Hesap açılmaz, internet bağlantısı veya sunucu kullanılmaz. Tüm verileriniz yalnızca iPhone'unuzda kalır."
+                        )
+                    }
+                    .padding(20)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(.horizontal, 20)
+                }
+                .padding(.bottom, 24)
+            }
+
+            VStack(spacing: 10) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        step = .setup
+                    }
+                } label: {
+                    Text("Kurulum Adımlarına Geç")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 16)
+            .background(.bar)
+        }
+    }
+
+    private var setupDetailsPage: some View {
+        VStack(spacing: 0) {
+            List {
+                Section {
+                    HStack(spacing: 14) {
+                        AppleIconBadge(
+                            symbol: vm.isKeyboardEnabled ? "checkmark.seal.fill" : "clock.badge.exclamationmark.fill",
+                            color: vm.isKeyboardEnabled ? .green : .orange
+                        )
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(vm.isKeyboardEnabled ? "NumBoard Etkinleştirildi" : "Etkinleştirme Bekleniyor")
+                                .font(.body.weight(.semibold))
+                            Text(vm.isKeyboardEnabled
+                                 ? "Aşağıdaki Tam Erişim ve Yapıştırma adımlarını da kontrol edebilirsiniz."
+                                 : "Ayarlar butonuna dokunup aşağıdaki adımları sırayla uygulayın.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("Adım Adım Kurulum Detayları") {
+                    SetupDetailCardRow(
+                        stepNumber: "1",
+                        symbol: "keyboard.badge.ellipsis",
+                        color: .blue,
+                        title: "NumBoard Klavyesini Açın",
+                        instruction: "Aşağıdaki \"iPhone Ayarlarını Aç\" butonuna dokunun → Klavyeler menüsüne girin → \"NumBoard\" anahtarını açık konuma getirin."
+                    )
+
+                    SetupDetailCardRow(
+                        stepNumber: "2",
+                        symbol: "hand.tap.fill",
+                        color: .green,
+                        title: "Tam Erişime İzin Verin",
+                        instruction: "Aynı ekranda \"Tam Erişim'e İzin Ver\" anahtarını açıp onaylayın. Bu izin tuş titreşimi, tık sesi ve kopyaladığınız metinlerin panoda görünmesi için gereklidir."
+                    )
+
+                    SetupDetailCardRow(
+                        stepNumber: "3",
+                        symbol: "doc.on.clipboard.fill",
+                        color: .orange,
+                        title: "Yapıştırma Uyarısını Kapatın",
+                        instruction: "Bir geri gelip NumBoard ayar sayfasındaki \"Diğer Uygulamalardan Yapıştırma\" seçeneğini \"İzin Ver\" olarak işaretleyin. Böylece her kopyalamada izin penceresi çıkmaz."
+                    )
+
+                    SetupDetailCardRow(
+                        stepNumber: "4",
+                        symbol: "globe",
+                        color: .purple,
+                        title: "Yazarken NumBoard'a Geçin",
+                        instruction: "WhatsApp veya Mesajlar'da klavye açıkken sol alttaki 🌐 Dünya simgesine basılı tutup listeden NumBoard'u seçin."
+                    )
+                }
+
+                Section {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "lock.fill")
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 2)
+                        Text("iOS, Tam Erişim açılırken standart bir güvenlik uyarısı gösterir. NumBoard hiçbir ağ veya sunucu iznine sahip değildir; yazdıklarınız telefonunuzdan dışarı çıkmaz.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                } header: {
+                    Text("Gizlilik Güvencesi")
+                }
+            }
+            .listStyle(.insetGrouped)
+
+            VStack(spacing: 10) {
+                Button {
+                    vm.openSystemSettings()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "gear")
+                        Text("iPhone Ayarlarını Aç")
+                        Image(systemName: "arrow.up.right")
+                            .font(.footnote.weight(.bold))
+                    }
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    onFinish()
+                } label: {
+                    Text(vm.isKeyboardEnabled ? "Kurulumu Tamamla ve Başla" : "Uygulamaya Geç")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 14)
+            .background(.bar)
+        }
+        .navigationTitle("Kurulum Detayları")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct OnboardingFeatureRow: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(color.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+private struct SetupDetailCardRow: View {
+    let stepNumber: String
+    let symbol: String
+    let color: Color
+    let title: String
+    let instruction: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 13) {
+            ZStack(alignment: .bottomTrailing) {
+                AppleIconBadge(symbol: symbol, color: color)
+                Text(stepNumber)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 15, height: 15)
+                    .background(Color.primary.opacity(0.85), in: Circle())
+                    .offset(x: 4, y: 4)
+            }
+            .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(instruction)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Complete "?" Feature & Usage Guide Sheet
+
+private struct GuideEntry: Identifiable {
+    let id = UUID()
+    let category: String
+    let symbol: String
+    let color: Color
+    let title: String
+    let detail: String
+}
+
+private struct FullFeaturesGuideSheet: View {
+    @ObservedObject var vm: AppViewModel
+    let onOpenWelcome: () -> Void
+    let onOpenSetup: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchQuery = ""
+
+    private static let categories = [
+        "Pratik Parmak Hareketleri",
+        "Akıllı Noktalama ve Büyük Harf",
+        "Türkçe Tahmin ve Kaydırarak Yazma",
+        "Akıllı Pano, IBAN ve Doğrulama Kodu",
+        "Otomatik Kısayollar",
+        "Görünüm, Titreşim ve Gizlilik"
+    ]
+
+    private static let allEntries: [GuideEntry] = [
+        GuideEntry(
+            category: "Pratik Parmak Hareketleri",
+            symbol: "textformat.123",
+            color: .orange,
+            title: "123 Tuşuna Basılı Tutup Sürükleyerek Seçme",
+            detail: "Sol alttaki 123 tuşuna basıp parmağınızı kaldırmadan istediğiniz noktalama işaretine veya rakama sürükleyip bırakın. İşaret anında yazılır ve klavye kendiliğinden harflere (ABC) döner. Sürüklerken #+= üzerinden geçerek ikinci sembol sayfasına da ulaşabilirsiniz."
+        ),
+        GuideEntry(
+            category: "Pratik Parmak Hareketleri",
+            symbol: "space",
+            color: .blue,
+            title: "Boşluk Tuşu ile İmleç Taşıma (Trackpad)",
+            detail: "Boşluk tuşuna kısa süre basılı tutup parmağınızı sağa veya sola kaydırarak imleci metnin içinde harf harf istediğiniz noktaya getirebilirsiniz."
+        ),
+        GuideEntry(
+            category: "Pratik Parmak Hareketleri",
+            symbol: "delete.left.fill",
+            color: .red,
+            title: "Silme Tuşundan Sola Kaydırarak Kelime Silme",
+            detail: "⌫ Silme tuşuna basıp parmağınızı sola doğru çektiğinizde tek tek harf yerine kelimeleri bütün halinde hızlıca siler."
+        ),
+        GuideEntry(
+            category: "Pratik Parmak Hareketleri",
+            symbol: "shift.fill",
+            color: .indigo,
+            title: "Seçili Metni ⇧ ile Büyük/Küçük Harfe Çevirme",
+            detail: "Yazdığınız bir kelimeyi seçip ⇧ büyütme tuşuna her bastığınızda sırasıyla küçük harf → Baş Harfler Büyük → TÜMÜ BÜYÜK (Türkçe İ/ı uyumlu) olarak dönüştürür. Çift dokunuş Caps Lock kilidini açar."
+        ),
+        GuideEntry(
+            category: "Pratik Parmak Hareketleri",
+            symbol: "ellipsis.rectangle.fill",
+            color: .purple,
+            title: "Harflere Basılı Tutarak Hızlı Noktalama",
+            detail: "123 sayfasına geçmeden harf tuşlarına kısa süre basılı tutarak nokta, virgül, soru işareti, ünlem veya @ gibi sembolleri yazabilirsiniz. Tuş üstündeki küçük sembol ipuçlarını Ayarlar'dan gizleyip açabilirsiniz."
+        ),
+        GuideEntry(
+            category: "Pratik Parmak Hareketleri",
+            symbol: "hand.raised.fill",
+            color: .teal,
+            title: "Tek El Modu (Sağ veya Sol El)",
+            detail: "Büyük ekranda tek başparmakla rahat yazmak için uygulama ana ekranından veya klavyedeki ⏎ tuşuna basılı tutarak klavyeyi sağa ya da sola yaslayabilirsiniz."
+        ),
+        GuideEntry(
+            category: "Akıllı Noktalama ve Büyük Harf",
+            symbol: "checkmark.bubble.fill",
+            color: .green,
+            title: "1 Boşluk Sonrası Kelimeye Yapıştırma",
+            detail: "Bir kelime yazıp 1 boşluk bıraktıktan sonra nokta, virgül, soru veya ünlem koyarsanız aradaki boşluğu otomatik silip işareti kelimenin sonuna bitişik yerleştirir (\"gidelim mi \" + \"?\" → \"gidelim mi? \")."
+        ),
+        GuideEntry(
+            category: "Akıllı Noktalama ve Büyük Harf",
+            symbol: "arrow.right.to.line",
+            color: .cyan,
+            title: "2 Boşluk Sonrası Ayrı Noktalama",
+            detail: "Noktalama işaretinden önce bilerek boşluk bırakmak isterseniz 2 kez boşluğa basıp işareti koyun; kelimeye yapıştırmaz ve tek boşluk bırakarak devam eder (\"kelime  \" + \".\" → \"kelime .\")."
+        ),
+        GuideEntry(
+            category: "Akıllı Noktalama ve Büyük Harf",
+            symbol: "at",
+            color: .blue,
+            title: "E-posta ve İnternet Adresi Koruması (.com)",
+            detail: "Noktadan hemen sonra boşluk bırakmadığınızda klavye büyük harfe geçmez; böylece e-posta ve site adreslerinde \".Com\" hatası oluşmaz. Yalnızca cümle sonu işareti + boşluk sonrasında büyük harfe geçer."
+        ),
+        GuideEntry(
+            category: "Akıllı Noktalama ve Büyük Harf",
+            symbol: "smallcircle.filled.circle.fill",
+            color: .teal,
+            title: "Çift Boşlukla Hızlı Nokta",
+            detail: "Cümle sonunda boşluk tuşuna art arda iki kez dokunduğunuzda otomatik olarak nokta ve boşluk koyup yeni cümleyi büyük harfle başlatır."
+        ),
+        GuideEntry(
+            category: "Türkçe Tahmin ve Kaydırarak Yazma",
+            symbol: "hand.draw.fill",
+            color: .cyan,
+            title: "Kaydırarak Yazma (Glide Typing)",
+            detail: "Parmağınızı ekrandan kaldırmadan kelimenin harfleri üzerinden gezdirerek tek hamlede tam kelimeler yazabilirsiniz. Alternatif tahmin üst sağ bölmede belirir."
+        ),
+        GuideEntry(
+            category: "Türkçe Tahmin ve Kaydırarak Yazma",
+            symbol: "text.bubble.fill",
+            color: .blue,
+            title: "50.000 Kelimelik Türkçe Sözlük ve Kişisel Öğrenme",
+            detail: "Günlük konuşma dilindeki kısaltmaları (\"geliyrm\" → \"geliyorum\", \"yapıcam\" → \"yapacağım\") anlar ve sık kullandığınız kelimeleri zamanla öğrenerek ilk sırada önerir."
+        ),
+        GuideEntry(
+            category: "Akıllı Pano, IBAN ve Doğrulama Kodu",
+            symbol: "doc.on.clipboard.fill",
+            color: .orange,
+            title: "Üst Sol Pano Çekmecesi ve Sabitleme",
+            detail: "Klavyenin üst şeridinin solundaki Pano simgesine dokunarak son kopyaladığınız metinleri görebilir, önemli bilgileri sabitleyerek silinmelerini önleyebilirsiniz."
+        ),
+        GuideEntry(
+            category: "Akıllı Pano, IBAN ve Doğrulama Kodu",
+            symbol: "creditcard.fill",
+            color: .green,
+            title: "Akıllı IBAN Cımbızı (Boşluksuz Yapıştırma)",
+            detail: "Uzun bir mesajın içindeki TR... IBAN numarasını otomatik ayıklar. Panodaki \"Boşluksuz\" butonuyla banka uygulamalarına tek dokunuşta hatasız yapıştırabilirsiniz."
+        ),
+        GuideEntry(
+            category: "Akıllı Pano, IBAN ve Doğrulama Kodu",
+            symbol: "key.fill",
+            color: .orange,
+            title: "SMS Doğrulama Kodu (OTP) Yakalayıcı",
+            detail: "Kopyaladığınız doğrulama mesajındaki 4–8 haneli güvenlik kodunu tanır ve üst öneri barında \"🔑 Kod\" olarak tek dokunuşla yapıştırmaya hazır çıkarır."
+        ),
+        GuideEntry(
+            category: "Otomatik Kısayollar",
+            symbol: "bolt.fill",
+            color: .green,
+            title: "Kısa Kodla Uzun Metin Açma",
+            detail: "Kısayollar sekmesinden \"@@\", \"/iban\", \"/ev\", \"/tel\" gibi kısa kodlar tanımlayın. Herhangi bir uygulamada bu kodu yazıp boşluk veya ⏎ tuşuna bastığınızda tam metne dönüşür."
+        ),
+        GuideEntry(
+            category: "Görünüm, Titreşim ve Gizlilik",
+            symbol: "paintpalette.fill",
+            color: .indigo,
+            title: "6 Renk Teması, 3 Boyut ve Tok Mekanik Titreşim",
+            detail: "Saf Siyah OLED, Gündüz/Gece Otomatik veya iOS Açık/Koyu temalarından dilediğinizi seçebilir; Küçük/Normal/Büyük tuş boyutu ve 5 farklı titreşim seviyesiyle klavyenizi kişiselleştirebilirsiniz."
+        ),
+        GuideEntry(
+            category: "Görünüm, Titreşim ve Gizlilik",
+            symbol: "lock.shield.fill",
+            color: .blue,
+            title: "Tam Cihaz İçi Gizlilik",
+            detail: "NumBoard internet izni içermez ve hiçbir veriyi dış sunuculara aktarmaz. Pano geçmişiniz, kısayollarınız ve öğrenilen kelimeleriniz yalnızca kendi iPhone'unuzdaki güvenli uygulama grubunda tutulur."
+        )
+    ]
+
+    private var filteredCategories: [(name: String, items: [GuideEntry])] {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self.categories.compactMap { cat in
+            let items = Self.allEntries.filter { entry in
+                guard entry.category == cat else { return false }
+                if q.isEmpty { return true }
+                return entry.title.localizedCaseInsensitiveContains(q)
+                    || entry.detail.localizedCaseInsensitiveContains(q)
+                    || entry.category.localizedCaseInsensitiveContains(q)
+            }
+            return items.isEmpty ? nil : (cat, items)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Section {
+                        Button(action: onOpenSetup) {
+                            HStack(spacing: 13) {
+                                AppleIconBadge(symbol: "checklist", color: .blue)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Adım Adım Kurulum ve İzin Menüsü")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text("Tam Erişim ve yapıştırma izni ayarlarını görüntüleyin")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, 3)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button(action: onOpenWelcome) {
+                            HStack(spacing: 13) {
+                                AppleIconBadge(symbol: "sparkles", color: .indigo)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Hoş Geldiniz Ekranını Tekrar Göster")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text("Uygulama açılış tanıtımını baştan inceleyin")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, 3)
+                        }
+                        .buttonStyle(.plain)
+                    } header: {
+                        Text("Kurulum ve Tanıtım")
+                    }
+                }
+
+                ForEach(filteredCategories, id: \.name) { group in
+                    Section(group.name) {
+                        ForEach(group.items) { item in
+                            TipGuideRow(
+                                symbol: item.symbol,
+                                color: item.color,
+                                title: item.title,
+                                detail: item.detail
+                            )
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .searchable(text: $searchQuery, prompt: "Özellik veya hareket ara…")
+            .navigationTitle("Özellikler ve Rehber")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kapat") { dismiss() }
+                        .fontWeight(.semibold)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Reusable Apple HIG Components
+
+private struct AppleIconBadge: View {
+    let symbol: String
+    let color: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 14.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 30, height: 30)
+            .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
+private struct AppleSettingToggleRow: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    let subtitle: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            HStack(spacing: 13) {
+                AppleIconBadge(symbol: symbol, color: color)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                    Text(subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct ChoicePillButton: View {
+    let title: String
+    let icon: String?
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon, title == "Sol El" {
+                    Image(systemName: icon)
+                        .font(.caption.weight(.bold))
+                }
+                Text(title)
+                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                    .lineLimit(1)
+                if let icon, title == "Sağ El" {
+                    Image(systemName: icon)
+                        .font(.caption.weight(.bold))
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .foregroundStyle(isSelected ? .white : .primary)
+            .background(
+                isSelected ? Color.accentColor : Color(.tertiarySystemFill),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct SetupStepRow: View {
+    let number: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(number)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(Color.accentColor, in: Circle())
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+private struct TipGuideRow: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 13) {
+            AppleIconBadge(symbol: symbol, color: color)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+private struct ClipCardRow: View {
+    let item: ClipItem
+    let onCopy: () -> Void
+    let onCopyCompactIBAN: (() -> Void)?
+    let onTogglePin: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    private var badgeInfo: (text: String, color: Color, icon: String)? {
+        if let title = item.title, !title.isEmpty {
+            return (title, .orange, "bookmark.fill")
+        }
+        if item.compactIBAN != nil {
+            return ("IBAN", .green, "creditcard.fill")
+        }
+        if item.badgeLabel == "E-posta" {
+            return ("E-posta", .blue, "envelope.fill")
+        }
+        if item.badgeLabel == "Link" {
+            return ("Bağlantı", .indigo, "link")
+        }
+        return nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                if let badge = badgeInfo {
+                    Label(badge.text, systemImage: badge.icon)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(badge.color.opacity(0.14), in: Capsule())
+                        .foregroundStyle(badge.color)
+                }
+
+                if item.isPinned {
+                    Label("Sabit", systemImage: "pin.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+
+                Spacer()
+            }
+
+            Text(item.text)
+                .font(.body)
+                .foregroundStyle(.primary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Button(action: onCopy) {
+                    Label("Kopyala", systemImage: "doc.on.doc")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+
+                if let onCopyCompactIBAN {
+                    Button(action: onCopyCompactIBAN) {
+                        Text("Boşluksuz")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(Color.green.opacity(0.14), in: Capsule())
+                            .foregroundStyle(.green)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer()
+
+                Button(action: onTogglePin) {
+                    Image(systemName: item.isPinned ? "pin.fill" : "pin")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(item.isPinned ? .orange : .secondary)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            item.isPinned ? Color.orange.opacity(0.15) : Color(.tertiarySystemFill),
+                            in: Circle()
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.isPinned ? "Sabitlemeyi Kaldır" : "Sabitle")
+
+                Button(action: onEdit) {
+                    Image(systemName: "pencil")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 34, height: 34)
+                        .background(Color(.tertiarySystemFill), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Düzenle")
+
+                Button(role: .destructive, action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .frame(width: 34, height: 34)
+                        .background(Color.red.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Sil")
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Visual Mini-Keyboard Theme Cards
+
+private struct ThemeCardSpec: Identifiable {
+    let theme: KeyboardTheme
+    let shortTitle: String
+    let subtitle: String
+    let canvasBg: Color
+    let keyBg: Color
+    let keyText: Color
+    let isSplitAuto: Bool
+
+    var id: String { theme.rawValue }
+
+    static let all: [ThemeCardSpec] = [
+        ThemeCardSpec(
+            theme: .iosAuto,
+            shortTitle: "Otomatik",
+            subtitle: "Gündüz / Gece",
+            canvasBg: Color(white: 0.16),
+            keyBg: Color(white: 0.34),
+            keyText: .white,
+            isSplitAuto: true
+        ),
+        ThemeCardSpec(
+            theme: .pureOLED,
+            shortTitle: "Saf Siyah",
+            subtitle: "Göz Yormayan",
+            canvasBg: .black,
+            keyBg: Color(white: 0.16),
+            keyText: .white,
+            isSplitAuto: false
+        ),
+        ThemeCardSpec(
+            theme: .iosLight,
+            shortTitle: "iOS Açık",
+            subtitle: "Ferah Beyaz",
+            canvasBg: Color(white: 0.86),
+            keyBg: .white,
+            keyText: .black,
+            isSplitAuto: false
+        ),
+        ThemeCardSpec(
+            theme: .iosDark,
+            shortTitle: "iOS Koyu",
+            subtitle: "Klasik Koyu",
+            canvasBg: Color(white: 0.17),
+            keyBg: Color(white: 0.34),
+            keyText: .white,
+            isSplitAuto: false
+        ),
+        ThemeCardSpec(
+            theme: .softGraphite,
+            shortTitle: "Antrasit",
+            subtitle: "Yumuşak Gri",
+            canvasBg: Color(red: 0.11, green: 0.12, blue: 0.14),
+            keyBg: Color(red: 0.20, green: 0.21, blue: 0.24),
+            keyText: .white,
+            isSplitAuto: false
+        ),
+        ThemeCardSpec(
+            theme: .minimalOLED,
+            shortTitle: "Sade Siyah",
+            subtitle: "Çerçevesiz",
+            canvasBg: .black,
+            keyBg: Color(white: 0.05),
+            keyText: Color(white: 0.92),
+            isSplitAuto: false
+        )
+    ]
+}
+
+private struct ThemePreviewCard: View {
+    let spec: ThemeCardSpec
+    let isSelected: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 8) {
+                miniKeyboardPreview
+                    .frame(height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6)
+                    )
+
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(spec.shortTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(spec.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 2)
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(isSelected ? Color.accentColor : Color(.tertiaryLabel))
+                }
+            }
+            .padding(10)
+            .background(
+                Color(.tertiarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var miniKeyboardPreview: some View {
+        ZStack {
+            if spec.isSplitAuto {
+                HStack(spacing: 0) {
+                    Color(white: 0.86)
+                    Color(white: 0.16)
+                }
+            } else {
+                spec.canvasBg
+            }
+
+            VStack(spacing: 4) {
+                HStack(spacing: 3.5) {
+                    ForEach(0..<6, id: \.self) { idx in
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(keyFill(forColumn: idx, total: 6))
+                            .frame(height: 11)
+                    }
+                }
+                HStack(spacing: 3.5) {
+                    ForEach(0..<5, id: \.self) { idx in
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(keyFill(forColumn: idx, total: 5))
+                            .frame(height: 11)
+                    }
+                }
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(keyFill(forColumn: 0, total: 4))
+                        .frame(width: 18, height: 11)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(spec.isSplitAuto ? Color.white.opacity(0.9) : spec.keyBg)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 11)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(Color.accentColor)
+                        .frame(width: 22, height: 11)
+                }
+            }
+            .padding(6)
+        }
+    }
+
+    private func keyFill(forColumn idx: Int, total: Int) -> Color {
+        if spec.isSplitAuto {
+            return idx < (total / 2) ? .white : Color(white: 0.34)
+        }
+        return spec.keyBg
+    }
+}
+
+private extension HapticLevel {
+    var friendlyTitle: String {
+        switch self {
+        case .off: return "Kapalı"
+        case .light: return "Hafif"
+        case .medium: return "Orta"
+        case .tok: return "Tok"
+        case .heavy: return "Güçlü"
+        }
+    }
+}

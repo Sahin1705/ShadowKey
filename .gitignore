@@ -1,0 +1,9 @@
+# DerivedData & Xcode builds
+build/
+build_sim/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+
+# macOS
+.DS_Store

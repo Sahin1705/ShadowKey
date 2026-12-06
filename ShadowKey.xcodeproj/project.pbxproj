@@ -1,0 +1,586 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0FD09A6B549CCA6E01CC637F /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0B2609D400160DEACDC37 /* KeyboardViewController.swift */; };
+		33E5D30F5895B98AF50F194D /* tr_50k.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9CF30AB01A3BAA09573CE8BC /* tr_50k.txt */; };
+		3C93145D8AAB104F4B9A7380 /* ShadowKeyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C34B9F9D784625192DBF67 /* ShadowKeyStore.swift */; };
+		404102D38134C65C29BC73A6 /* TurkishPredictor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA716138EBE1C9C86FAEB6A4 /* TurkishPredictor.swift */; };
+		40F4404238712A3843E652AD /* ShadowKeyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7F2E1599FEFF5583ABFE3C1 /* ShadowKeyApp.swift */; };
+		43F3BA72147A0BC517302A87 /* ClipboardPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A99EBB86319601568B5972 /* ClipboardPanelView.swift */; };
+		4D91177A7AC2C2214B7EF7E6 /* TurkishPredictor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA716138EBE1C9C86FAEB6A4 /* TurkishPredictor.swift */; };
+		5B9E45E9E57A3F1D3C437ACB /* tr_50k.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9CF30AB01A3BAA09573CE8BC /* tr_50k.txt */; };
+		60FCEF2614C18185810D14BB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DCEA819473F9238674B8E1EC /* Assets.xcassets */; };
+		70F7350E8BD1C04E814EC9F3 /* TurkishSwipeDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 712E37A94DFA5B81401C6EEF /* TurkishSwipeDecoder.swift */; };
+		8410EADE9490A5E70F46D805 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 596A7086606D07FD9E875A92 /* PrivacyInfo.xcprivacy */; };
+		8821DA1BB7DFAB2E723DBD2A /* ShadowKeyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C34B9F9D784625192DBF67 /* ShadowKeyStore.swift */; };
+		A49445A0DAFBA481921C5199 /* TurkishSwipeDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 712E37A94DFA5B81401C6EEF /* TurkishSwipeDecoder.swift */; };
+		CF9D5A53B0DD27AE2D48D5E3 /* ShadowKeyKeyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CD54D6AB6AF343ADF9F942F5 /* ShadowKeyKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		EF5024A42EC9645346C74CF4 /* ShadowKeyStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9F2253A5D2D5BE7291016A1 /* ShadowKeyStoreTests.swift */; };
+		F522342DAEA08FF9599E6A06 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 596A7086606D07FD9E875A92 /* PrivacyInfo.xcprivacy */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		3C47BDB9AB9D594C79EB135D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7DF9FD9F2C17D7FD7DF6FAB3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FBA5C3336ABF5135E50888F1;
+			remoteInfo = ShadowKeyKeyboard;
+		};
+		6FE430B66D41DC0CE7348808 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7DF9FD9F2C17D7FD7DF6FAB3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0C15F2C15B903F5D878B737D;
+			remoteInfo = ShadowKey;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		8DDDA48F5F2093F9099220CD /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				CF9D5A53B0DD27AE2D48D5E3 /* ShadowKeyKeyboard.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		44A99EBB86319601568B5972 /* ClipboardPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardPanelView.swift; sourceTree = "<group>"; };
+		4D43833F1FFABA80E51BB5F3 /* ShadowKey.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ShadowKey.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		596A7086606D07FD9E875A92 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		712E37A94DFA5B81401C6EEF /* TurkishSwipeDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurkishSwipeDecoder.swift; sourceTree = "<group>"; };
+		9CF30AB01A3BAA09573CE8BC /* tr_50k.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = tr_50k.txt; sourceTree = "<group>"; };
+		CD54D6AB6AF343ADF9F942F5 /* ShadowKeyKeyboard.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = ShadowKeyKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		DCEA819473F9238674B8E1EC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E5E0B2609D400160DEACDC37 /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+		E7F2E1599FEFF5583ABFE3C1 /* ShadowKeyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShadowKeyApp.swift; sourceTree = "<group>"; };
+		E9F2253A5D2D5BE7291016A1 /* ShadowKeyStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShadowKeyStoreTests.swift; sourceTree = "<group>"; };
+		F4B6A37E1A6FBC7F7ABA2002 /* ShadowKeyTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ShadowKeyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F5C34B9F9D784625192DBF67 /* ShadowKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShadowKeyStore.swift; sourceTree = "<group>"; };
+		FA716138EBE1C9C86FAEB6A4 /* TurkishPredictor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurkishPredictor.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		19D53CDCEE7504F357584CC3 /* ShadowKeyTests */ = {
+			isa = PBXGroup;
+			children = (
+				E9F2253A5D2D5BE7291016A1 /* ShadowKeyStoreTests.swift */,
+			);
+			path = ShadowKeyTests;
+			sourceTree = "<group>";
+		};
+		35E99050359F5D56A282F98A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				4D43833F1FFABA80E51BB5F3 /* ShadowKey.app */,
+				CD54D6AB6AF343ADF9F942F5 /* ShadowKeyKeyboard.appex */,
+				F4B6A37E1A6FBC7F7ABA2002 /* ShadowKeyTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		66B3B469A3002BF775E5E6BF /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				596A7086606D07FD9E875A92 /* PrivacyInfo.xcprivacy */,
+				F5C34B9F9D784625192DBF67 /* ShadowKeyStore.swift */,
+				FA716138EBE1C9C86FAEB6A4 /* TurkishPredictor.swift */,
+				712E37A94DFA5B81401C6EEF /* TurkishSwipeDecoder.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		7CB0A7E193A2078A680F6789 /* ShadowKeyApp */ = {
+			isa = PBXGroup;
+			children = (
+				DCEA819473F9238674B8E1EC /* Assets.xcassets */,
+				E7F2E1599FEFF5583ABFE3C1 /* ShadowKeyApp.swift */,
+			);
+			path = ShadowKeyApp;
+			sourceTree = "<group>";
+		};
+		E57287F598C4E32B5B11047C = {
+			isa = PBXGroup;
+			children = (
+				F0E54AFF7481928DA483E5E7 /* Resources */,
+				7CB0A7E193A2078A680F6789 /* ShadowKeyApp */,
+				F9D25AEC289E1F3DBA1D0003 /* ShadowKeyKeyboard */,
+				19D53CDCEE7504F357584CC3 /* ShadowKeyTests */,
+				66B3B469A3002BF775E5E6BF /* Shared */,
+				35E99050359F5D56A282F98A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F0E54AFF7481928DA483E5E7 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				9CF30AB01A3BAA09573CE8BC /* tr_50k.txt */,
+			);
+			name = Resources;
+			path = Shared/Resources;
+			sourceTree = "<group>";
+		};
+		F9D25AEC289E1F3DBA1D0003 /* ShadowKeyKeyboard */ = {
+			isa = PBXGroup;
+			children = (
+				44A99EBB86319601568B5972 /* ClipboardPanelView.swift */,
+				E5E0B2609D400160DEACDC37 /* KeyboardViewController.swift */,
+			);
+			path = ShadowKeyKeyboard;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0C15F2C15B903F5D878B737D /* ShadowKey */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 546EE9A8DFF7D2F62B7378AA /* Build configuration list for PBXNativeTarget "ShadowKey" */;
+			buildPhases = (
+				3E7E45084CD691D8390BEE3D /* Sources */,
+				472F509D7231829ED12044A9 /* Resources */,
+				8DDDA48F5F2093F9099220CD /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				BAB60048CC9EE3534E451EA0 /* PBXTargetDependency */,
+			);
+			name = ShadowKey;
+			packageProductDependencies = (
+			);
+			productName = ShadowKey;
+			productReference = 4D43833F1FFABA80E51BB5F3 /* ShadowKey.app */;
+			productType = "com.apple.product-type.application";
+		};
+		5759A5D3D19672C659CA3479 /* ShadowKeyTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2D94D80E6AEF71D43F73ACD8 /* Build configuration list for PBXNativeTarget "ShadowKeyTests" */;
+			buildPhases = (
+				149CFDA58AFF2C9B579E447C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				06115E2493D52260BC0809DE /* PBXTargetDependency */,
+			);
+			name = ShadowKeyTests;
+			packageProductDependencies = (
+			);
+			productName = ShadowKeyTests;
+			productReference = F4B6A37E1A6FBC7F7ABA2002 /* ShadowKeyTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		FBA5C3336ABF5135E50888F1 /* ShadowKeyKeyboard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 35812D96056D74D975B850FF /* Build configuration list for PBXNativeTarget "ShadowKeyKeyboard" */;
+			buildPhases = (
+				EF2A8A0C9321AFE8E9F6F17B /* Sources */,
+				CD9A48A1275F5CEABBDDDA3C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ShadowKeyKeyboard;
+			packageProductDependencies = (
+			);
+			productName = ShadowKeyKeyboard;
+			productReference = CD54D6AB6AF343ADF9F942F5 /* ShadowKeyKeyboard.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		7DF9FD9F2C17D7FD7DF6FAB3 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					0C15F2C15B903F5D878B737D = {
+						DevelopmentTeam = 3C62XN7VC7;
+						ProvisioningStyle = Automatic;
+					};
+					5759A5D3D19672C659CA3479 = {
+						DevelopmentTeam = 3C62XN7VC7;
+						ProvisioningStyle = Automatic;
+					};
+					FBA5C3336ABF5135E50888F1 = {
+						DevelopmentTeam = 3C62XN7VC7;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 3BB7E8C57F8FA41B3950BA6B /* Build configuration list for PBXProject "ShadowKey" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = E57287F598C4E32B5B11047C;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 35E99050359F5D56A282F98A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0C15F2C15B903F5D878B737D /* ShadowKey */,
+				FBA5C3336ABF5135E50888F1 /* ShadowKeyKeyboard */,
+				5759A5D3D19672C659CA3479 /* ShadowKeyTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		472F509D7231829ED12044A9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				60FCEF2614C18185810D14BB /* Assets.xcassets in Resources */,
+				8410EADE9490A5E70F46D805 /* PrivacyInfo.xcprivacy in Resources */,
+				33E5D30F5895B98AF50F194D /* tr_50k.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CD9A48A1275F5CEABBDDDA3C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F522342DAEA08FF9599E6A06 /* PrivacyInfo.xcprivacy in Resources */,
+				5B9E45E9E57A3F1D3C437ACB /* tr_50k.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		149CFDA58AFF2C9B579E447C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EF5024A42EC9645346C74CF4 /* ShadowKeyStoreTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3E7E45084CD691D8390BEE3D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				40F4404238712A3843E652AD /* ShadowKeyApp.swift in Sources */,
+				3C93145D8AAB104F4B9A7380 /* ShadowKeyStore.swift in Sources */,
+				404102D38134C65C29BC73A6 /* TurkishPredictor.swift in Sources */,
+				70F7350E8BD1C04E814EC9F3 /* TurkishSwipeDecoder.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EF2A8A0C9321AFE8E9F6F17B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				43F3BA72147A0BC517302A87 /* ClipboardPanelView.swift in Sources */,
+				0FD09A6B549CCA6E01CC637F /* KeyboardViewController.swift in Sources */,
+				8821DA1BB7DFAB2E723DBD2A /* ShadowKeyStore.swift in Sources */,
+				4D91177A7AC2C2214B7EF7E6 /* TurkishPredictor.swift in Sources */,
+				A49445A0DAFBA481921C5199 /* TurkishSwipeDecoder.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		06115E2493D52260BC0809DE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0C15F2C15B903F5D878B737D /* ShadowKey */;
+			targetProxy = 6FE430B66D41DC0CE7348808 /* PBXContainerItemProxy */;
+		};
+		BAB60048CC9EE3534E451EA0 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FBA5C3336ABF5135E50888F1 /* ShadowKeyKeyboard */;
+			targetProxy = 3C47BDB9AB9D594C79EB135D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0672E947331FFC796173C5B9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ShadowKeyApp/ShadowKey.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = ShadowKeyApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.sahin.shadowkey;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		11781A5087CF7446BFF10893 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 3C62XN7VC7;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.10;
+			};
+			name = Release;
+		};
+		A9510686334D8A8AB7715A32 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 3C62XN7VC7;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.10;
+			};
+			name = Debug;
+		};
+		C1119404EBA33E44937A842E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ShadowKeyApp/ShadowKey.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = ShadowKeyApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.sahin.shadowkey;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		C7CDC34267D6531D19B468A7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.sahin.shadowkey.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ShadowKey.app/ShadowKey";
+			};
+			name = Debug;
+		};
+		C9614CD92464820C25065189 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.sahin.shadowkey.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ShadowKey.app/ShadowKey";
+			};
+			name = Release;
+		};
+		E96A05EF724D7C86A1D1C7AD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = ShadowKeyKeyboard/ShadowKeyKeyboard.entitlements;
+				INFOPLIST_FILE = ShadowKeyKeyboard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.sahin.shadowkey.keyboard;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		FBF09DA98015E5C0E25F868D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = ShadowKeyKeyboard/ShadowKeyKeyboard.entitlements;
+				INFOPLIST_FILE = ShadowKeyKeyboard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.sahin.shadowkey.keyboard;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2D94D80E6AEF71D43F73ACD8 /* Build configuration list for PBXNativeTarget "ShadowKeyTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C7CDC34267D6531D19B468A7 /* Debug */,
+				C9614CD92464820C25065189 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		35812D96056D74D975B850FF /* Build configuration list for PBXNativeTarget "ShadowKeyKeyboard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FBF09DA98015E5C0E25F868D /* Debug */,
+				E96A05EF724D7C86A1D1C7AD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		3BB7E8C57F8FA41B3950BA6B /* Build configuration list for PBXProject "ShadowKey" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A9510686334D8A8AB7715A32 /* Debug */,
+				11781A5087CF7446BFF10893 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		546EE9A8DFF7D2F62B7378AA /* Build configuration list for PBXNativeTarget "ShadowKey" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0672E947331FFC796173C5B9 /* Debug */,
+				C1119404EBA33E44937A842E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 7DF9FD9F2C17D7FD7DF6FAB3 /* Project object */;
+}

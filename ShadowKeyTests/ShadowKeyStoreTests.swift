@@ -1,0 +1,178 @@
+import XCTest
+@testable import ShadowKey
+
+final class ShadowKeyStoreTests: XCTestCase {
+    func testTurkishLocaleCasingAndAutoCap() {
+        XCTAssertEqual(ShadowKeyText.upper("i"), "İ")
+        XCTAssertEqual(ShadowKeyText.upper("ı"), "I")
+        XCTAssertEqual(ShadowKeyText.upper("şğüöç"), "ŞĞÜÖÇ")
+        XCTAssertEqual(ShadowKeyText.lower("İIŞĞÜÖÇ"), "iışğüöç")
+
+        XCTAssertTrue(ShadowKeyText.shouldAutoCapitalize(before: nil))
+        XCTAssertTrue(ShadowKeyText.shouldAutoCapitalize(before: ""))
+        XCTAssertFalse(ShadowKeyText.shouldAutoCapitalize(before: "sahin@gmail."))
+        XCTAssertFalse(ShadowKeyText.shouldAutoCapitalize(before: "Merhaba."))
+        XCTAssertTrue(ShadowKeyText.shouldAutoCapitalize(before: "Merhaba. "))
+        XCTAssertFalse(ShadowKeyText.shouldAutoCapitalize(before: "Nasılsın?"))
+        XCTAssertTrue(ShadowKeyText.shouldAutoCapitalize(before: "Nasılsın? "))
+        XCTAssertTrue(ShadowKeyText.shouldAutoCapitalize(before: "Harika! "))
+        XCTAssertTrue(ShadowKeyText.shouldAutoCapitalize(before: "Satır sonu\n"))
+        XCTAssertFalse(ShadowKeyText.shouldAutoCapitalize(before: "Merhaba "))
+        XCTAssertFalse(ShadowKeyText.shouldAutoCapitalize(before: "Merhaba, "))
+        XCTAssertFalse(ShadowKeyText.shouldAutoCapitalize(before: "Saat:"))
+
+        // Symbol hints default off while long-press punctuation stays on
+        let defaultSettings = ShadowKeySettings()
+        XCTAssertTrue(defaultSettings.longPressSymbols)
+        XCTAssertFalse(defaultSettings.showSymbolHints)
+
+        // 1 space + punctuation -> snaps onto end of word ("gidelim mi? ")
+        let snapQ = ShadowKeyText.smartInsert("?", before: "yemeğe gidelim mi ")
+        XCTAssertEqual(snapQ.deleteCount, 1)
+        XCTAssertEqual(snapQ.insertText, "? ")
+        XCTAssertEqual(snapQ.simulatedBefore, "yemeğe gidelim mi? ")
+        XCTAssertTrue(ShadowKeyText.shouldAutoCapitalize(before: snapQ.simulatedBefore))
+
+        // 2 spaces + punctuation -> keeps 1 space without snapping onto word ("kelime .")
+        let twoSpaceDot = ShadowKeyText.smartInsert(".", before: "kelime  ")
+        XCTAssertEqual(twoSpaceDot.deleteCount, 1)
+        XCTAssertEqual(twoSpaceDot.insertText, ".")
+        XCTAssertEqual(twoSpaceDot.simulatedBefore, "kelime .")
+        XCTAssertFalse(ShadowKeyText.shouldAutoCapitalize(before: twoSpaceDot.simulatedBefore))
+
+        // Fast 2x space (afterDoubleSpacePeriod) + punctuation -> keeps 1 space ("kelime ?")
+        let fastTwoSpaceQ = ShadowKeyText.smartInsert("?", before: "kelime. ", afterDoubleSpacePeriod: true)
+        XCTAssertEqual(fastTwoSpaceQ.deleteCount, 2)
+        XCTAssertEqual(fastTwoSpaceQ.insertText, " ?")
+        XCTAssertEqual(fastTwoSpaceQ.simulatedBefore, "kelime ?")
+
+        let snapComma = ShadowKeyText.smartInsert(",", before: "Selam ")
+        XCTAssertEqual(snapComma.deleteCount, 1)
+        XCTAssertEqual(snapComma.simulatedBefore, "Selam, ")
+        XCTAssertFalse(ShadowKeyText.shouldAutoCapitalize(before: snapComma.simulatedBefore))
+
+        // No space + dot (e.g. email/domain "gmail.com") -> does NOT capitalize!
+        let noSpaceDot = ShadowKeyText.smartInsert(".", before: "sahin@gmail")
+        XCTAssertEqual(noSpaceDot.deleteCount, 0)
+        XCTAssertEqual(noSpaceDot.simulatedBefore, "sahin@gmail.")
+        XCTAssertFalse(ShadowKeyText.shouldAutoCapitalize(before: noSpaceDot.simulatedBefore))
+
+        let openParen = ShadowKeyText.smartInsert("(", before: "Merhaba ")
+        XCTAssertEqual(openParen.deleteCount, 0)
+        XCTAssertEqual(openParen.simulatedBefore, "Merhaba (")
+    }
+
+    func testClipboardPinRetentionDeduplicationAndBadge() {
+        let suiteName = "test.shadowkey.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ShadowKeyStore(defaults: defaults)
+        var customSettings = ShadowKeySettings()
+        customSettings.maxHistoryCount = 10
+        store.saveSettings(customSettings)
+
+        // Add pinned IBAN
+        store.upsertSnippet(title: nil, text: "TR33 0006 1005 1978 6457 8413 26", isPinned: true)
+        XCTAssertEqual(store.loadClips().first?.badgeLabel, "IBAN")
+
+        // ChangeCount deduplication guard
+        XCTAssertTrue(store.captureClipboardString("kopya-1", changeCount: 101))
+        XCTAssertFalse(store.captureClipboardString("kopya-1-tekrar", changeCount: 101))
+
+        // Overflow unpinned history beyond 10 items; pinned IBAN must survive
+        for idx in 2...15 {
+            store.captureClipboardString("kopya-\(idx)", changeCount: 100 + idx)
+        }
+
+        let afterOverflow = store.loadClips()
+        XCTAssertEqual(afterOverflow.filter(\.isPinned).count, 1)
+        XCTAssertEqual(afterOverflow.filter { !$0.isPinned }.count, 10)
+
+        // Clearing unpinned preserves pinned IBAN
+        store.clearUnpinned()
+        let afterClear = store.loadClips()
+        XCTAssertEqual(afterClear.count, 1)
+        XCTAssertTrue(afterClear[0].isPinned)
+
+        // Oversized string is capped to protect extension memory ceiling
+        let huge = String(repeating: "A", count: 9_500)
+        store.captureClipboardString(huge, changeCount: 999)
+        let savedHuge = store.loadClips().first(where: { !$0.isPinned })
+        XCTAssertEqual(savedHuge?.text.count, ShadowKeyStore.maxItemCharacters)
+    }
+
+    func testTurkishPredictorCompletionsBigramsAndPersonalLearning() {
+        let suiteName = "test.predictor.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ShadowKeyStore(defaults: defaults)
+        let predictor = TurkishPredictor(store: store)
+
+        // Empty context defaults to "Ben | Tamam | Sen"
+        let emptySlots = predictor.predict(beforeInput: "")
+        XCTAssertEqual(emptySlots.map(\.display), ["Ben", "Tamam", "Sen"])
+
+        // Prefix completion ("geliy" -> primary "geliyorum")
+        let prefixSlots = predictor.predict(beforeInput: "geliy")
+        XCTAssertTrue(prefixSlots[0].isLiteralKeep)
+        XCTAssertEqual(prefixSlots[1].display, "geliyorum")
+        XCTAssertEqual(prefixSlots[1].replaceCount, 5)
+
+        // Core bigram next-word ("Kolay " -> primary "gelsin")
+        let nextSlots = predictor.predict(beforeInput: "Kolay ")
+        XCTAssertEqual(nextSlots[1].display, "gelsin")
+
+        // Personal bigram learning ("selam" -> "cano") + numeric OTP exclusion
+        predictor.recordWord("cano", previousWord: "selam", boost: 3)
+        predictor.recordWord("482910", previousWord: "kod", boost: 5)
+        predictor.flushIfNeeded(force: true)
+
+        let reloaded = TurkishPredictor(store: store)
+        let learnedNext = reloaded.predict(beforeInput: "selam ")
+        XCTAssertEqual(learnedNext[1].display, "cano")
+        let otpCheck = reloaded.predict(beforeInput: "kod ")
+        XCTAssertFalse(otpCheck.map(\.display).contains("482910"))
+    }
+
+    func testSmartOTPIBANMacrosAndTurkishCaseCycle() {
+        let suiteName = "test.power.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // 1. Compact IBAN extraction from labeled/spaced string
+        let ibanMsg = "Ziraat Hesabım: TR33 0006 1005 1978 6457 8413 26"
+        XCTAssertEqual(ShadowKeyText.extractCompactIBAN(from: ibanMsg), "TR330006100519786457841326")
+        XCTAssertNil(ShadowKeyText.extractOTPCode(from: ibanMsg))
+
+        // 2. Smart OTP extraction from SMS text + single-use consumption
+        let sms = "2026 yılı giriş doğrulama kodunuz: 482910. Kimseyle paylaşmayın."
+        XCTAssertEqual(ShadowKeyText.extractOTPCode(from: sms), "482910")
+
+        let store = ShadowKeyStore(defaults: defaults)
+        store.captureClipboardString(sms, changeCount: 501)
+        XCTAssertEqual(store.activeFreshOTP(), "482910")
+
+        let pred = TurkishPredictor(store: store)
+        let otpSlots = pred.predict(beforeInput: "")
+        XCTAssertEqual(otpSlots[1].display, "🔑 482910")
+        XCTAssertEqual(otpSlots[1].insertion, "482910")
+        store.markOTPConsumed("482910")
+        XCTAssertNil(store.activeFreshOTP())
+
+        // 3. Text Shortcut Macro preview & auto-expansion
+        store.upsertShortcut(trigger: "@@", expansion: "sahin@ornek.com")
+        store.upsertShortcut(trigger: "/iban", expansion: "TR330006100519786457841326")
+        XCTAssertEqual(pred.exactMacroExpansion(beforeInput: "Mail: @@")?.expansion, "sahin@ornek.com")
+        XCTAssertTrue(pred.predict(beforeInput: "/ib")[1].insertion.hasPrefix("TR330006"))
+
+        // 4. Turkish Case Cycling (küçük -> Baş Harf -> BÜYÜK -> küçük)
+        let c1 = ShadowKeyText.cycleCase("istanbul üniversitesi")
+        XCTAssertEqual(c1, "İstanbul Üniversitesi")
+        let c2 = ShadowKeyText.cycleCase(c1)
+        XCTAssertEqual(c2, "İSTANBUL ÜNİVERSİTESİ")
+        let c3 = ShadowKeyText.cycleCase(c2)
+        XCTAssertEqual(c3, "istanbul üniversitesi")
+    }
+}
