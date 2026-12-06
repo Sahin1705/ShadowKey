@@ -1427,6 +1427,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         insertCharacterFast(value)
     }
 
+    private static let autoReturnSymbolChars: Set<String> = ["'", "\"", "’", "`"]
+
     private func insertCharacterFast(_ value: String) {
         isManualShiftActive = false
         let wasDoubleSpacePeriod = didJustInsertDoubleSpacePeriod
@@ -1444,6 +1446,15 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         textDocumentProxy.insertText(smart.insertText)
         recordSimulatedContext(smart.simulatedBefore)
+
+        // Auto-return from 123/#+= to Turkish letters after apostrophe/quotes ("Kader'den") or space-snapped punctuation ("Merhaba, ")
+        if page != .letters && (Self.autoReturnSymbolChars.contains(value) || smart.insertText.hasSuffix(" ")) {
+            page = .letters
+            updateAutoShiftState(overrideContext: smart.simulatedBefore)
+            updateDesiredHeight()
+            refreshAllKeysAndTheme()
+            return
+        }
 
         updateAutoShiftState(overrideContext: smart.simulatedBefore)
         schedulePredictionsRefresh()

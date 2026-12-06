@@ -342,10 +342,16 @@ public enum ShadowKeyText {
 
     public static func shouldAutoCapitalize(before context: String?) -> Bool {
         guard let context, !context.isEmpty else { return true }
-        if context.hasSuffix("\n") { return true }
-        // Require a trailing space after sentence-ending punctuation so "gmail.com" never becomes "gmail.Com"
-        guard context.last == " " else { return false }
-        let trimmed = context.trimmingCharacters(in: .whitespaces)
+        // Allow sentence-initial capitalization right after an opening quote/bracket (e.g. "\"" or "Tamam. \""), while keeping "Kader'" lowercase
+        var effective = context
+        while let last = effective.last,
+              "\"“‘([".contains(last) || (last == "'" && effective.count == 1) {
+            effective.removeLast()
+        }
+        if effective.isEmpty || effective.hasSuffix("\n") { return true }
+        // Require a trailing space after sentence-ending punctuation so "gmail.com" and "Kader'den" stay lowercase
+        guard effective.last == " " else { return false }
+        let trimmed = effective.trimmingCharacters(in: .whitespaces)
         guard let lastChar = trimmed.last else { return true }
         return lastChar == "." || lastChar == "!" || lastChar == "?" || lastChar == "…"
     }
