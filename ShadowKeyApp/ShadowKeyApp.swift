@@ -884,8 +884,8 @@ struct TypingPreferencesTab: View {
     @State private var showingChangelog = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.10"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.11"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "10"
         return "v\(ver) (Build \(build))"
     }
 
@@ -941,6 +941,14 @@ struct TypingPreferencesTab: View {
                             isOn: $vm.settings.autoCorrectOnSpace
                         )
                     }
+
+                    AppleSettingToggleRow(
+                        symbol: "scope",
+                        color: .purple,
+                        title: "Akıllı Tuş Hedefleme",
+                        subtitle: "Parmağınız komşu tuşa kaysa bile sıradaki en olası harfin dokunma alanını büyütür",
+                        isOn: $vm.settings.smartKeyHitbox
+                    )
 
                     AppleSettingToggleRow(
                         symbol: "hand.draw.fill",
@@ -1767,6 +1775,13 @@ private struct FullFeaturesGuideSheet: View {
         ),
         GuideEntry(
             category: "Türkçe Tahmin ve Kaydırarak Yazma",
+            symbol: "scope",
+            color: .purple,
+            title: "Görünmez Dinamik Tuş Büyütme (Akıllı Hedefleme)",
+            detail: "Ekrandaki tuşlar sabit kalırken arka planda sıradaki en olası Türkçe harfin dokunma alanı büyütülür. Hızlı yazarken parmağınız komşu tuşun kenarına kaysa bile doğru harf yazılır."
+        ),
+        GuideEntry(
+            category: "Türkçe Tahmin ve Kaydırarak Yazma",
             symbol: "hand.draw.fill",
             color: .cyan,
             title: "Kaydırarak Yazma (Glide Typing)",
@@ -2343,6 +2358,17 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.11",
+            build: "Build 10",
+            title: "Görünmez Dinamik Tuş Büyütme (iPhone Hitbox Motoru)",
+            highlights: [
+                "Yazdığınız harflere göre sıradaki en olası Türkçe harfin görünmez dokunma alanını büyüten uzamsal-sözlük motoru eklendi.",
+                "Parmağınız komşu tuşun kenarına kaysa bile (ör. 'akş' sonrası S yerine A, 'geliyor' sonrası I yerine U) doğru harfi yakalar; tuşun tam ortasına yapılan net basışlara müdahale etmez.",
+                "Ayarlar → Akıllı Yazım Yardımcıları altına 'Akıllı Tuş Hedefleme' anahtarı eklendi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.10",
             build: "Build 9",
             title: "Sürüm Takibi & Yenilik Geçmişi",
@@ -2351,7 +2377,7 @@ private struct AppReleaseNote: Identifiable {
                 "Son 10 sürümdeki tüm eklenen ve değişen yenilikleri içeren geçmiş ekranı eklendi.",
                 "Kablosuz OTA kurulum sayfasına Safari tarayıcı uyarısı eklendi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.09",
@@ -2431,16 +2457,6 @@ private struct AppReleaseNote: Identifiable {
             highlights: [
                 "Hızlı çift başparmak yazımda harf atlamayı sıfırlayan 240Hz çoklu dokunuş motoru yazıldı.",
                 "Boşluksuz IBAN cımbızı, SMS doğrulama kodu (🔑 OTP) yakalayıcı, kısayollar, sola kaydırarak kelime silme ve ⇧ harf çevirici eklendi."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.01",
-            build: "Build 1.0",
-            title: "İlk Çekirdek Sürüm",
-            highlights: [
-                "Üstte sabit 1–0 rakam satırlı Türkçe Q klavye, 50.000 kelimelik Türkçe sözlük ve kaydırarak yazma motoru kuruldu.",
-                "Saf Siyah OLED görünümü, boşluk tuşu imleç kaydırma (Trackpad) ve yerel pano geçmişi oluşturuldu."
             ],
             isCurrent: false
         )

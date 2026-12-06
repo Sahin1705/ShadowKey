@@ -125,6 +125,7 @@ public struct ShadowKeySettings: Codable, Equatable, Sendable {
     public var predictiveText: Bool = true
     public var autoCorrectOnSpace: Bool = false
     public var swipeTyping: Bool = true
+    public var smartKeyHitbox: Bool = true
     public var longPressSymbols: Bool = true
     public var showSymbolHints: Bool = false
     public var oneHandedMode: OneHandedMode = .off
@@ -145,6 +146,7 @@ public struct ShadowKeySettings: Codable, Equatable, Sendable {
         predictiveText = try c.decodeIfPresent(Bool.self, forKey: .predictiveText) ?? true
         autoCorrectOnSpace = try c.decodeIfPresent(Bool.self, forKey: .autoCorrectOnSpace) ?? false
         swipeTyping = try c.decodeIfPresent(Bool.self, forKey: .swipeTyping) ?? true
+        smartKeyHitbox = try c.decodeIfPresent(Bool.self, forKey: .smartKeyHitbox) ?? true
         longPressSymbols = try c.decodeIfPresent(Bool.self, forKey: .longPressSymbols) ?? true
         showSymbolHints = try c.decodeIfPresent(Bool.self, forKey: .showSymbolHints) ?? false
         oneHandedMode = try c.decodeIfPresent(OneHandedMode.self, forKey: .oneHandedMode) ?? .off

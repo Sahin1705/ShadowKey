@@ -1199,15 +1199,82 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         return (found, bestIsLetter)
     }
 
+    /// iPhone-style Dynamic Hitbox Disambiguator: keeps dead-center taps 100% literal, while expanding probable next-letter hit zones across ambiguous key borders
+    private func resolveSmartLetterKey(at point: CGPoint, geometricHit: KeyControl) -> KeyControl {
+        guard settings.smartKeyHitbox, page == .letters else { return geometricHit }
+        if textDocumentProxy.isSecureTextEntry == true { return geometricHit }
+        if let autocorr = textDocumentProxy.autocorrectionType, autocorr == .no { return geometricHit }
+        if let kbType = textDocumentProxy.keyboardType,
+           [.emailAddress, .URL, .webSearch, .twitter].contains(kbType) {
+            return geometricHit
+        }
+
+        // Compensate for natural +2.2pt downward human thumb tap offset
+        let adjustedY = point.y - 2.2
+
+        // Trust Zone: if thumb landed squarely inside the inner 58% core of the key, never override intentional taps
+        let coreHalfW = geometricHit.frame.width * 0.29
+        let coreHalfH = geometricHit.frame.height * 0.33
+        if abs(point.x - geometricHit.center.x) <= coreHalfW
+            && abs(adjustedY - geometricHit.center.y) <= coreHalfH {
+            return geometricHit
+        }
+
+        let before = currentBeforeContext()
+        let trailing = TurkishPredictor.extractTrailingToken(before)
+        if trailing.hasPrefix("/") || trailing.hasPrefix("@") || trailing.contains("@") || trailing.contains(".") {
+            return geometricHit
+        }
+
+        let maxSearchX = currentKeyPitch * 1.22
+        let maxSearchY = max(28.0, geometricHit.frame.height * 1.12)
+        let sigmaX = max(10.5, currentKeyPitch * 0.44)
+        let sigmaY = max(13.5, geometricHit.frame.height * 0.46)
+        let invTwoSigmaXSq = 1.0 / Double(2.0 * sigmaX * sigmaX)
+        let invTwoSigmaYSq = 1.0 / Double(2.0 * sigmaY * sigmaY)
+
+        var candidates: [KeyControl] = []
+        candidates.reserveCapacity(4)
+        for row in [row1Buttons, row2Buttons, row3CharButtons] {
+            for btn in row where !btn.isHidden {
+                if abs(point.x - btn.center.x) <= maxSearchX && abs(adjustedY - btn.center.y) <= maxSearchY {
+                    candidates.append(btn)
+                }
+            }
+        }
+        guard candidates.count >= 2 else { return geometricHit }
+
+        var bestKey = geometricHit
+        var bestScore = -Double.greatestFiniteMagnitude
+
+        for btn in candidates {
+            guard let val = btn.keyValue, !val.isEmpty else { continue }
+            let dx = Double(point.x - btn.center.x)
+            let dy = Double(adjustedY - btn.center.y)
+            let spatialScore = -(dx * dx) * invTwoSigmaXSq - (dy * dy) * invTwoSigmaYSq
+            let langScore = predictor.nextLetterLogBoost(
+                beforeInput: before,
+                candidateLower: ShadowKeyText.lower(val)
+            )
+            let total = spatialScore + langScore
+            if total > bestScore {
+                bestScore = total
+                bestKey = btn
+            }
+        }
+
+        return bestKey
+    }
+
     private func handleGridTouchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         let ordered = touches.sorted { $0.timestamp < $1.timestamp }
         for touch in ordered {
             let pt = touch.location(in: keyGridContainer)
-            guard let hit = nearestCharacterKey(at: pt) else { continue }
+            guard let rawHit = nearestCharacterKey(at: pt) else { continue }
             let id = ObjectIdentifier(touch)
 
             // If another finger is already down -> user is two-thumb typing!
-            // If a glide had started accidentally, restore its origin key before committing!
+            // Commit pending keys FIRST so currentBeforeContext() includes the previous thumb's letter before scoring dynamic hitboxes!
             if !trackedCharTouches.isEmpty || isGlideActive {
                 multiTouchInCurrentBurst = true
                 if isGlideActive {
@@ -1222,6 +1289,11 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
                 }
                 commitAllPendingCharacterTouches()
             }
+
+            let resolvedButton = rawHit.isLetterRow
+                ? resolveSmartLetterKey(at: pt, geometricHit: rawHit.button)
+                : rawHit.button
+            let hit = (button: resolvedButton, isLetterRow: rawHit.isLetterRow)
 
             stopLongPressTimer()
             isLongPressSymbolActive = false

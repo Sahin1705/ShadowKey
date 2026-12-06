@@ -137,6 +137,21 @@ final class ShadowKeyStoreTests: XCTestCase {
         XCTAssertEqual(learnedNext[1].display, "cano")
         let otpCheck = reloaded.predict(beforeInput: "kod ")
         XCTAssertFalse(otpCheck.map(\.display).contains("482910"))
+
+        // Dynamic Hitbox language boost checks ("akş" -> 'a' >> 's', "geliyor" -> 'u' >> 'ı', "Kader'd" -> 'e' >> 'r')
+        XCTAssertGreaterThan(
+            reloaded.nextLetterLogBoost(beforeInput: "akş", candidateLower: "a"),
+            reloaded.nextLetterLogBoost(beforeInput: "akş", candidateLower: "s") + 1.4
+        )
+        XCTAssertGreaterThan(
+            reloaded.nextLetterLogBoost(beforeInput: "geliyor", candidateLower: "u"),
+            reloaded.nextLetterLogBoost(beforeInput: "geliyor", candidateLower: "ı") + 1.4
+        )
+        XCTAssertGreaterThan(
+            reloaded.nextLetterLogBoost(beforeInput: "Kader'd", candidateLower: "e"),
+            reloaded.nextLetterLogBoost(beforeInput: "Kader'd", candidateLower: "r") + 1.2
+        )
+        XCTAssertLessThan(reloaded.nextLetterLogBoost(beforeInput: "", candidateLower: "ğ"), -0.9)
     }
 
     func testSmartOTPIBANMacrosAndTurkishCaseCycle() {
