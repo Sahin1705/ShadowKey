@@ -33,7 +33,7 @@ struct LearnedMemory: Codable {
     var bigrams: [String: [String: Int]] = [:]
 }
 
-// MARK: - Memory-Mapped 50,000-Word Turkish Frequency Corpus (~200 KB heap, 0 KB dirty mmap pages)
+// MARK: - Memory-Mapped 277,000-Word Turkish Frequency & TDK Corpus (0 KB dirty mmap pages)
 
 final class MappedTurkishCorpus {
     private let data: Data
@@ -58,7 +58,7 @@ final class MappedTurkishCorpus {
 
         self.data = mapped
         var tempBuckets: [UInt16: [UInt32]] = [:]
-        tempBuckets.reserveCapacity(512)
+        tempBuckets.reserveCapacity(640)
         var tempFirstAll: [UInt8: [UInt32]] = [:]
         tempFirstAll.reserveCapacity(32)
         var tempFirst: [UInt8: [UInt32]] = [:]
@@ -104,7 +104,7 @@ final class MappedTurkishCorpus {
     func enumerateSwipeCandidates(
         startFoldedBytes: [UInt8],
         endFoldedSet: Set<UInt8>,
-        maxRankPerStart: Int = 2200,
+        maxRankPerStart: Int = 4200,
         visitor: (_ utf8Ptr: UnsafePointer<UInt8>, _ byteLen: Int, _ rankIndex: Int) -> Void
     ) {
         guard wordCount > 0 else { return }
@@ -203,6 +203,7 @@ final class MappedTurkishCorpus {
                         if let str = String(bytes: UnsafeBufferPointer(start: base.advanced(by: offset), count: len), encoding: .utf8),
                            str != prefixLower {
                             foldedOut.append(str)
+                            if exactOut.count >= limit && foldedOut.count >= limit { break }
                         }
                     }
                 }
@@ -281,11 +282,11 @@ final class MappedTurkishCorpus {
     }
 }
 
-// MARK: - Hybrid 50,000-Word + 5,000-Word Personal Learning Turkish Predictor
+// MARK: - Hybrid 277,000-Word + 15,000-Word Personal Learning Turkish Predictor
 
 public final class TurkishPredictor {
-    public static let maxPersonalWords = 5_000
-    public static let maxPersonalBigramContexts = 3_000
+    public static let maxPersonalWords = 15_000
+    public static let maxPersonalBigramContexts = 8_000
 
     private let store: ShadowKeyStore
     private let corpus: MappedTurkishCorpus
@@ -571,7 +572,7 @@ public final class TurkishPredictor {
         ]
     }
 
-    // MARK: - Multi-Stage 50,000-Word Ranking Engine
+    // MARK: - Multi-Stage 277,000-Word Ranking Engine
 
     private func rankCompletions(prefixLower: String, rawPrefix: String, previousWord: String?) -> [String] {
         var results: [String] = []
@@ -624,14 +625,16 @@ public final class TurkishPredictor {
             }
         }
 
-        // 5. 5,000-Word Personal Learned Pool
-        let userSorted = memory.unigrams.sorted { $0.value > $1.value }
-        for (w, _) in userSorted where w.hasPrefix(prefixLower) {
+        // 5. 15,000-Word Personal Learned Pool (filter before sort to keep O(matches log matches))
+        let userSorted = memory.unigrams
+            .filter { $0.key.hasPrefix(prefixLower) }
+            .sorted { $0.value > $1.value }
+        for (w, _) in userSorted {
             appendUnique(w)
             if results.count >= 3 { break }
         }
 
-        // 6. 50,000-Word Memory-Mapped Frequency Corpus (2-char bucket lookup: <0.05 ms!)
+        // 6. 277,000-Word Memory-Mapped Frequency & TDK Corpus (2-char bucket lookup: <0.05 ms!)
         let corpusMatches = corpus.matchPrefix(prefixLower: prefixLower, foldedPrefix: foldedPrefix, limit: 4)
         for w in corpusMatches.exact {
             appendUnique(w)
@@ -743,7 +746,7 @@ public final class TurkishPredictor {
         return results
     }
 
-    // MARK: - 5,000-Word Personal Learning Engine
+    // MARK: - 15,000-Word Personal Learning Engine
 
     public func recordWord(_ rawWord: String, previousWord: String?, boost: Int = 1, teachSystemChecker: Bool = false) {
         let trimmed = rawWord.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -788,19 +791,19 @@ public final class TurkishPredictor {
 
     private func trimMemoryIfNeeded() {
         if memory.unigrams.count > Self.maxPersonalWords {
-            let keepCount = Self.maxPersonalWords - 400
+            let keepCount = Self.maxPersonalWords - 1_000
             let top = memory.unigrams.sorted { $0.value > $1.value }.prefix(keepCount)
             memory.unigrams = Dictionary(uniqueKeysWithValues: top.map { ($0.key, $0.value) })
         }
         if memory.bigrams.count > Self.maxPersonalBigramContexts {
-            let keepKeys = Self.maxPersonalBigramContexts - 300
+            let keepKeys = Self.maxPersonalBigramContexts - 600
             let topKeys = memory.bigrams.sorted {
                 $0.value.values.reduce(0, +) > $1.value.values.reduce(0, +)
             }.prefix(keepKeys)
             memory.bigrams = Dictionary(uniqueKeysWithValues: topKeys.map { ($0.key, $0.value) })
         }
-        for (k, followers) in memory.bigrams where followers.count > 8 {
-            let topF = followers.sorted { $0.value > $1.value }.prefix(8)
+        for (k, followers) in memory.bigrams where followers.count > 12 {
+            let topF = followers.sorted { $0.value > $1.value }.prefix(12)
             memory.bigrams[k] = Dictionary(uniqueKeysWithValues: topF.map { ($0.key, $0.value) })
         }
     }
@@ -958,7 +961,9 @@ public final class TurkishPredictor {
 
     private static let abbreviations: [String: [String]] = [
         "slm": ["selam", "selamlar"],
+        "slmlr": ["selamlar", "selam"],
         "mrb": ["merhaba", "merhabalar"],
+        "mrblar": ["merhabalar", "merhaba"],
         "nbr": ["ne haber", "nasılsın"],
         "nsl": ["nasıl", "nasılsın"],
         "nslsn": ["nasılsın", "nasılsınız"],
@@ -968,11 +973,16 @@ public final class TurkishPredictor {
         "tm": ["tamam", "tamamdır"],
         "tmmdr": ["tamamdır", "tamam"],
         "tsk": ["teşekkürler", "teşekkür ederim"],
+        "tşk": ["teşekkürler", "teşekkür ederim"],
         "tsklr": ["teşekkürler", "teşekkür ederim"],
-        "eyv": ["eyvallah", "sağol"],
-        "eyw": ["eyvallah", "sağol"],
+        "tesekkurler": ["teşekkürler", "teşekkür ederim"],
+        "saol": ["sağ ol", "teşekkürler"],
+        "sgl": ["sağ ol", "teşekkürler"],
+        "eyv": ["eyvallah", "sağ ol"],
+        "eyw": ["eyvallah", "sağ ol"],
         "grsrz": ["görüşürüz", "görüşelim"],
         "grs": ["görüşürüz", "görüşelim"],
+        "gorusuruz": ["görüşürüz", "görüşelim"],
         "ins": ["inşallah", "umarım"],
         "inslh": ["inşallah", "umarım"],
         "msj": ["mesaj", "mesajı"],
@@ -981,7 +991,14 @@ public final class TurkishPredictor {
         "hb": ["hoş bulduk", "haber"],
         "ig": ["iyi geceler", "ilgili"],
         "kg": ["kolay gelsin", "kardeşim"],
+        "kib": ["kendine iyi bak"],
+        "dgko": ["doğum günün kutlu olsun"],
         "aeo": ["Allaha emanet ol"],
+        "kb": ["kusura bakma", "kusura bakmayın"],
+        "ozr": ["özür dilerim", "özür"],
+        "tbr": ["tebrikler", "tebrik ederim"],
+        "lütfn": ["lütfen"],
+        "lutfen": ["lütfen"],
         "evt": ["evet", "elbette"],
         "hyr": ["hayır", "hayırlısı"],
         "bisi": ["bir şey", "birisi"],
@@ -997,6 +1014,7 @@ public final class TurkishPredictor {
         "sn": ["saniye", "sen"],
         "tlf": ["telefon", "taraf"],
         "pc": ["bilgisayar", "parça"],
+        "wp": ["WhatsApp", "mesaj"],
         "napiyon": ["ne yapıyorsun", "nasılsın"],
         "napıyosun": ["ne yapıyorsun", "nasılsın"],
         "napiyosun": ["ne yapıyorsun", "nasılsın"]
@@ -1004,38 +1022,178 @@ public final class TurkishPredictor {
 
     private static let coreBigrams: [String: [String]] = [
         "^": ["tamam", "ben", "sen"],
-        "iyi": ["geceler", "akşamlar", "günler", "ki", "çalışmalar", "misin"],
+        // Selamlaşma & Nezaket Kalıpları
+        "selam": ["kanka", "nasılsın", "abi", "canım", "arkadaşlar"],
+        "selamün": ["aleyküm"],
+        "aleyküm": ["selam"],
+        "merhaba": ["nasılsınız", "arkadaşlar", "efendim", "hocam"],
+        "günaydın": ["canım", "arkadaşlar", "nasılsın", "herkese"],
+        "tünaydın": ["arkadaşlar", "efendim"],
+        "iyi": ["geceler", "akşamlar", "günler", "ki", "çalışmalar", "yolculuklar"],
+        "hayırlı": ["olsun", "işler", "geceler", "cumalar", "sabahlar", "ramazanlar"],
         "kolay": ["gelsin", "değil", "olsun"],
-        "çok": ["güzel", "iyi", "teşekkürler", "sağol"],
-        "ne": ["yapıyorsun", "zaman", "oldu", "var", "kadar", "dersin"],
-        "nasıl": ["gidiyor", "oldu", "yani", "bir"],
-        "selam": ["kanka", "nasılsın", "abi", "canım"],
-        "merhaba": ["nasılsınız", "arkadaşlar", "efendim"],
-        "tamam": ["kanka", "o", "zaman", "hallediyorum", "olur"],
-        "ben": ["de", "şimdi", "geliyorum", "sana", "hallediyorum"],
-        "sen": ["de", "ne", "nasılsın", "misin"],
-        "bir": ["şey", "az", "daha", "dakika", "bakayım"],
-        "biraz": ["sonra", "bekle", "daha"],
-        "haber": ["ver", "var", "ederim", "bekliyorum"],
-        "teşekkür": ["ederim", "ediyorum"],
-        "allah": ["razı", "korusun", "emanet"],
-        "eline": ["sağlık", "koluna"],
+        "teşekkür": ["ederim", "ediyorum", "ederiz"],
+        "teşekkürler": ["abi", "canım", "efendim", "hocam"],
+        "rica": ["ederim", "ediyorum", "edeceğim"],
+        "kusura": ["bakma", "bakmayın", "kalma"],
+        "özür": ["dilerim", "diliyorum"],
+        "allah": ["razı", "korusun", "emanet", "kabul", "rahmet", "yardımcın"],
+        "allaha": ["emanet", "şükür"],
+        "inşallah": ["olur", "güzel", "yakında", "hayırlısı"],
+        "maşallah": ["çok", "sana", "nazar"],
         "afiyet": ["olsun", "şeker"],
+        "eline": ["sağlık", "emeğine", "koluna"],
+        "ellerine": ["sağlık"],
+        "emeğine": ["sağlık"],
+        "yüreğine": ["sağlık"],
+        "ağzına": ["sağlık"],
         "geçmiş": ["olsun", "zaman"],
-        "hayırlı": ["olsun", "işler", "geceler", "cumalar"],
-        "kusura": ["bakma", "bakmayın"],
-        "gerek": ["yok", "var", "kalmadı"],
-        "o": ["zaman", "kadar", "yüzden"],
-        "bu": ["arada", "kadar", "akşam", "gün", "konuda"],
-        "şu": ["an", "anda", "işi"],
-        "yarın": ["sabah", "akşam", "görüşürüz"],
-        "akşam": ["görüşürüz", "müsait", "konuşuruz"],
-        "müsait": ["misin", "olunca", "değilim"],
-        "nerede": ["kaldın", "buluşalım", "oldun"],
-        "kaçta": ["geleceksin", "çıkarız", "başlıyor"],
+        "başınız": ["sağ", "sağolsun"],
+        "gözün": ["aydın", "arkada"],
+        "doğum": ["günün", "günü", "gününü"],
+        "günün": ["kutlu", "nasıl", "aydın"],
+        "kutlu": ["olsun"],
+        "nice": ["mutlu", "senelere", "yıllara"],
+        "mutlu": ["yıllar", "ol", "günler"],
+        "yeni": ["bir", "yıl", "iş", "geldi"],
+        "hoş": ["geldin", "bulduk", "geldiniz", "oldu"],
+        "güle": ["güle", "kullan"],
+        "kendine": ["iyi", "dikkat", "çok"],
+        "dikkat": ["et", "edin", "çekici"],
         "sağ": ["ol", "olun", "salim"],
-        "rica": ["ederim", "ediyorum"],
-        "hoş": ["geldin", "bulduk", "geldiniz"]
+        // Zamirler & Kişi Bağlamları
+        "ben": ["de", "şimdi", "geliyorum", "sana", "hallediyorum"],
+        "sen": ["de", "ne", "nasılsın", "misin", "bilirsin"],
+        "biz": ["de", "şimdi", "geliyoruz", "buradayız"],
+        "siz": ["de", "nasılsınız", "ne"],
+        "bana": ["göre", "bir", "da", "haber", "konum"],
+        "sana": ["da", "bir", "haber", "kolay", "söyledim"],
+        "ona": ["göre", "da", "söyle"],
+        "bize": ["göre", "de", "haber"],
+        "size": ["de", "iyi", "kolay", "nasıl"],
+        "benim": ["için", "de", "aklıma", "haberim"],
+        "senin": ["için", "de", "gibi", "le"],
+        "onun": ["için", "da", "yerine"],
+        "bizim": ["için", "evde", "tarafta"],
+        "bunu": ["da", "nasıl", "bana"],
+        "şunu": ["bir", "da", "söyleyeyim"],
+        "onu": ["da", "ben", "sonra"],
+        "böyle": ["bir", "olmaz", "daha", "devam"],
+        "şöyle": ["bir", "yapalım", "olsun"],
+        "öyle": ["mi", "bir", "olsun", "değil"],
+        "burada": ["mısın", "bekliyorum", "çok", "yok"],
+        "orada": ["mısın", "ne", "havalar"],
+        "buraya": ["gel", "kadar", "bıraktım"],
+        "oraya": ["geliyorum", "geçeceğim", "yakın"],
+        // Soru & Bağlaç Kalıpları
+        "ne": ["yapıyorsun", "zaman", "oldu", "var", "kadar", "dersin"],
+        "nasıl": ["gidiyor", "oldu", "yani", "bir", "yapacağız"],
+        "neden": ["olmasın", "böyle", "acaba", "gelmedin"],
+        "niye": ["öyle", "böyle", "gelmedin", "ki"],
+        "kim": ["var", "geldi", "bilir", "dedi"],
+        "hangi": ["gün", "saatte", "tarafta", "konuda"],
+        "kaç": ["gün", "kişi", "lira", "saat", "dakika"],
+        "kaçta": ["geleceksin", "çıkarız", "başlıyor", "buluşalım"],
+        "nerede": ["kaldın", "buluşalım", "oldun", "oturuyorsun"],
+        "nereye": ["gidiyorsun", "gidelim", "bırakayım"],
+        "nereden": ["geliyorsun", "biliyorsun", "çıktı"],
+        "acaba": ["ne", "olur", "müsait"],
+        "belki": ["de", "yarın", "sonra"],
+        "galiba": ["öyle", "biraz", "ben"],
+        "sanırım": ["öyle", "bu", "biraz"],
+        "bence": ["de", "çok", "gayet", "olur"],
+        "sence": ["nasıl", "olur", "ne"],
+        "zaten": ["ben", "öyle", "var", "biliyorum"],
+        "aslında": ["çok", "ben", "öyle", "güzel"],
+        "ama": ["ben", "yine", "çok", "sonra"],
+        "fakat": ["bu", "yine", "çok"],
+        "ancak": ["bu", "o", "yarın"],
+        "çünkü": ["çok", "ben", "daha"],
+        "yani": ["ben", "öyle", "ne", "tam"],
+        "mesela": ["yani", "ben", "yarın"],
+        "özellikle": ["de", "bu", "akşam"],
+        "kesinlikle": ["katılıyorum", "öyle", "doğru"],
+        "tabii": ["ki", "olur", "efendim"],
+        "elbette": ["olur", "ki"],
+        "maalesef": ["yok", "olmadı", "gelemiyorum"],
+        "keşke": ["olsa", "sen", "daha"],
+        "umarım": ["iyisindir", "her", "güzel"],
+        "lütfen": ["bana", "biraz", "dikkat"],
+        // Zaman & Miktar İfadeleri
+        "çok": ["güzel", "iyi", "teşekkürler", "sağol", "mutlu", "fazla"],
+        "bir": ["şey", "az", "daha", "dakika", "bakayım", "türlü"],
+        "biraz": ["sonra", "bekle", "daha", "geç"],
+        "birazdan": ["geliyorum", "çıkarım", "ararım"],
+        "az": ["önce", "sonra", "kaldı"],
+        "daha": ["sonra", "iyi", "fazla", "önce", "güzel"],
+        "en": ["kısa", "iyi", "son", "az", "çok"],
+        "hiç": ["bir", "yok", "sorma", "gerek", "fark"],
+        "her": ["şey", "zaman", "gün", "türlü", "ihtimale"],
+        "hep": ["birlikte", "beraber", "aynı"],
+        "o": ["zaman", "kadar", "yüzden", "halde"],
+        "bu": ["arada", "kadar", "akşam", "gün", "konuda", "hafta"],
+        "şu": ["an", "anda", "işi", "konuyu"],
+        "bugün": ["çok", "müsait", "ne", "akşam"],
+        "yarın": ["sabah", "akşam", "görüşürüz", "müsait"],
+        "dün": ["akşam", "gece", "konuştuk"],
+        "şimdi": ["geliyorum", "çıktım", "gördüm", "ne", "müsait"],
+        "hemen": ["geliyorum", "bakıyorum", "hallediyorum", "dönüyorum"],
+        "sabah": ["erkenden", "görüşürüz", "kahvaltı"],
+        "öğleden": ["sonra"],
+        "akşam": ["görüşürüz", "müsait", "konuşuruz", "yemeği"],
+        "gece": ["geç", "yarısı", "uyuyamadım"],
+        "hafta": ["sonu", "içi", "boyunca"],
+        "haftaya": ["görüşürüz", "bakarız", "inşallah"],
+        "gelecek": ["hafta", "ay", "misin"],
+        "geçen": ["hafta", "gün", "ay"],
+        "saat": ["kaçta", "kaç", "gibi", "sonra"],
+        // Günlük Mesajlaşma, İş & Lojistik
+        "tamam": ["kanka", "o", "zaman", "hallediyorum", "olur", "canım"],
+        "evet": ["ya", "doğru", "olur", "abi"],
+        "hayır": ["ya", "yok", "değil"],
+        "peki": ["o", "zaman", "tamam", "sen"],
+        "haber": ["ver", "var", "ederim", "bekliyorum", "verirsin"],
+        "mesaj": ["attım", "geldi", "at", "yazdım"],
+        "telefon": ["açtım", "çekmiyor", "numarası", "şarjda"],
+        "konum": ["at", "attım", "atar", "gönder"],
+        "adres": ["bilgisi", "at", "neresi"],
+        "iban": ["at", "attım", "gönder", "numarası"],
+        "hesap": ["numarası", "özeti", "ödeme"],
+        "para": ["gönderdim", "çektim", "yatırdım", "üstü"],
+        "kargo": ["geldi", "takip", "teslim"],
+        "sipariş": ["verdim", "geldi", "numarası"],
+        "toplantı": ["var", "bitti", "saati", "halindeyim"],
+        "eve": ["geldim", "gidiyorum", "geçiyorum", "yaklaştım"],
+        "evde": ["misin", "yok", "var", "bekliyorum"],
+        "evden": ["çıktım", "çıkıyorum", "çalışıyorum"],
+        "işe": ["gidiyorum", "geldim", "başladım"],
+        "işten": ["çıktım", "çıkıyorum", "sonra"],
+        "yola": ["çıktım", "çıkıyorum", "devam"],
+        "yolda": ["kaldım", "geliyorum", "trafik"],
+        "var": ["mı", "ama", "tabii", "benim"],
+        "yok": ["ya", "mu", "vallahi", "daha"],
+        "olur": ["mu", "tabii", "inşallah", "öyle"],
+        "olmaz": ["öyle", "mı", "ki"],
+        "oldu": ["mu", "bu", "o", "tamam"],
+        "lazım": ["olursa", "bana", "değil", "ama"],
+        "gerek": ["yok", "var", "kalmadı", "duymadım"],
+        "müsait": ["misin", "olunca", "değilim", "zaman"],
+        "uygun": ["mudur", "olursa", "zaman", "fiyat"],
+        "hazır": ["mısın", "olunca", "değil"],
+        "anladım": ["tamam", "abi", "çok", "ben"],
+        "biliyorum": ["ama", "zaten", "ben"],
+        "bilmiyorum": ["ki", "vallahi", "ama"],
+        "bakalım": ["ne", "olacak", "artık"],
+        "fark": ["etmez", "ettiysen", "var"],
+        "sorun": ["değil", "yok", "olmaz", "var"],
+        "sıkıntı": ["yok", "değil", "olmaz"],
+        "ister": ["misin", "istemez"],
+        "canım": ["benim", "ya", "çok"],
+        "kanka": ["ne", "müsait", "bak"],
+        "kardeşim": ["benim", "ne", "nasılsın"],
+        "abi": ["ne", "müsait", "ben", "tamam"],
+        "abla": ["nasılsın", "müsait", "tamam"],
+        "arkadaşlar": ["merhaba", "iyi", "bugün"]
     ]
 
     // MARK: - iPhone-Style Dynamic Hitbox Language & Turkish Phonotactic Scorer (<0.01ms/tap)
@@ -1085,8 +1243,10 @@ public final class TurkishPredictor {
                 base = 0.72
             } else if rank < 80 {
                 base = 0.48
+            } else if rank < 250 {
+                base = 0.28
             } else {
-                base = 0.25
+                base = 0.14
             }
             let density = min(0.25, Double(ev.matchCount) * 0.035)
             return min(1.42, base + density + (hasPersonal ? 0.28 : 0.0))
@@ -1103,7 +1263,7 @@ public final class TurkishPredictor {
             return Self.turkishPhonotacticBoost(prefixLower: prefixLower, nextChar: ch)
         }
 
-        // Short prefix (2..6 chars) with ZERO matches in 50,000 Turkish words
+        // Short prefix (2..6 chars) with ZERO matches in 277,000 Turkish words
         let phono = Self.turkishPhonotacticBoost(prefixLower: prefixLower, nextChar: ch)
         return -0.72 + min(0.0, phono * 0.32)
     }

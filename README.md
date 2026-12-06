@@ -4,7 +4,7 @@
 
 ## Öne Çıkanlar
 - **Üstte Sabit Rakam Satırı (1–0)** (isteğe bağlı açılıp kapatılabilir)
-- **50.000 Kelimelik Bellek Eşlemeli (`mmap`) Türkçe Sözlük** ve konuşma dili kısaltma çözümleyici
+- **275.000+ Kelimelik Bellek Eşlemeli (`mmap`) Türkçe Sözlük** (TDK + konuşma frekansı derlemi) ve kısaltma çözümleyici
 - **Kaydırarak Yazma (Glide Typing)** ve 240Hz çoklu dokunuş motoru
 - **Akıllı Pano Çekmecesi:** Boşluksuz IBAN yapıştırıcı ve tek kullanımlık SMS doğrulama kodu (`🔑 OTP`) yakalayıcı
 - **Hızlı Kısayollar:** `@@`, `/iban`, `/ev`, `/tel` gibi kısa kodlarla anında metin açma

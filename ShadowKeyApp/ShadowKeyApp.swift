@@ -884,8 +884,8 @@ struct TypingPreferencesTab: View {
     @State private var showingChangelog = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.11"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "10"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.12"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "11"
         return "v\(ver) (Build \(build))"
     }
 
@@ -1454,7 +1454,7 @@ private struct WelcomeOnboardingView: View {
                             symbol: "hand.draw.fill",
                             color: .blue,
                             title: "Akıllı Türkçe Yazım ve Kaydırma",
-                            detail: "50.000 kelimelik Türkçe sözlük, kaydırarak yazma ve cümle sonu akıllı noktalama."
+                            detail: "275.000+ kelimelik Türkçe sözlük, kaydırarak yazma ve cümle sonu akıllı noktalama."
                         )
                         OnboardingFeatureRow(
                             symbol: "doc.on.clipboard.fill",
@@ -1791,8 +1791,8 @@ private struct FullFeaturesGuideSheet: View {
             category: "Türkçe Tahmin ve Kaydırarak Yazma",
             symbol: "text.bubble.fill",
             color: .blue,
-            title: "50.000 Kelimelik Türkçe Sözlük ve Kişisel Öğrenme",
-            detail: "Günlük konuşma dilindeki kısaltmaları (\"geliyrm\" → \"geliyorum\", \"yapıcam\" → \"yapacağım\") anlar ve sık kullandığınız kelimeleri zamanla öğrenerek ilk sırada önerir."
+            title: "275.000+ Kelimelik Türkçe Sözlük ve Kişisel Öğrenme",
+            detail: "TDK ve günlük konuşma derleminden oluşan 277 bin kelimelik dil haznesi, konuşma kısaltmalarını (\"geliyrm\" → \"geliyorum\", \"yapıcam\" → \"yapacağım\") anlar ve kişisel kelime/cümle alışkanlıklarınızı öğrenir."
         ),
         GuideEntry(
             category: "Akıllı Pano, IBAN ve Doğrulama Kodu",
@@ -2358,6 +2358,17 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.12",
+            build: "Build 11",
+            title: "277.000 Kelimelik Dev Türkçe Hazne & İkili Cümle Tahmini",
+            highlights: [
+                "Yerleşik Türkçe kelime haznesi 50.000 kelimeden 277.077 kelimeye (resmi TDK sözlüğü + konuşma frekansı sıralı çekimli kelimeler + 81 il) çıkarıldı; bellek eşleme (mmap) sayesinde ek RAM yükü sıfıra yakın tutuldu.",
+                "Sonraki kelime tahmini için 140'tan fazla günlük konuşma ikili kelime (bigram) bağlamı ve yeni WhatsApp kısaltmaları eklendi.",
+                "Kişisel öğrenme hafızası kapasitesi 5.000 kelimeden 15.000 kelimeye ve 8.000 ikili cümle bağlamına yükseltildi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.11",
             build: "Build 10",
             title: "Görünmez Dinamik Tuş Büyütme (iPhone Hitbox Motoru)",
@@ -2366,7 +2377,7 @@ private struct AppReleaseNote: Identifiable {
                 "Parmağınız komşu tuşun kenarına kaysa bile (ör. 'akş' sonrası S yerine A, 'geliyor' sonrası I yerine U) doğru harfi yakalar; tuşun tam ortasına yapılan net basışlara müdahale etmez.",
                 "Ayarlar → Akıllı Yazım Yardımcıları altına 'Akıllı Tuş Hedefleme' anahtarı eklendi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.10",
@@ -2447,16 +2458,6 @@ private struct AppReleaseNote: Identifiable {
             highlights: [
                 "Tuş üstü küçük noktalama ipuçlarını tercihe göre gizleme/gösterme ayarı eklendi.",
                 "Kelime + 1 boşluk sonrasında konulan noktalama işaretini otomatik kelime sonuna bitiştirme eklendi."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.02",
-            build: "Build 1.2",
-            title: "240Hz Çoklu Dokunuş & Akıllı Cımbızlar",
-            highlights: [
-                "Hızlı çift başparmak yazımda harf atlamayı sıfırlayan 240Hz çoklu dokunuş motoru yazıldı.",
-                "Boşluksuz IBAN cımbızı, SMS doğrulama kodu (🔑 OTP) yakalayıcı, kısayollar, sola kaydırarak kelime silme ve ⇧ harf çevirici eklendi."
             ],
             isCurrent: false
         )

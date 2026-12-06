@@ -34,9 +34,9 @@ Projeyi `https://github.com/Sahin1705/ShadowKey` deposuna gönderdikten sonra:
   Rakam Satırı, Pano & Hızlı Q
   ```
 
-- **Promosyon Metni (En fazla 170 karakter — 166 karakter):**
+- **Promosyon Metni (En fazla 170 karakter — 168 karakter):**
   ```text
-  Üstte sabit rakam satırlı (1–0) saf iPhone Türkçe Q klavyesi: 50.000 kelimelik sözlük, kaydırarak yazma, boşluksuz IBAN yapıştırıcı ve %100 cihaz içi tam gizlilik!
+  Üstte sabit rakam satırlı (1–0) saf iPhone Türkçe Q klavyesi: 275.000+ kelimelik sözlük, kaydırarak yazma, boşluksuz IBAN yapıştırıcı ve %100 cihaz içi tam gizlilik!
   ```
 
 - **Anahtar Kelimeler / Keywords (En fazla 100 karakter, boşluksuz virgülle — 97 karakter):**
@@ -54,7 +54,7 @@ Projeyi `https://github.com/Sahin1705/ShadowKey` deposuna gönderdikten sonra:
   Sayfa değiştirmeden tek dokunuşla rakam yazın; dilerseniz Ayarlar'dan istediğiniz an açıp kapatın.
 
   • Akıllı Türkçe Sözlük & Kaydırarak Yazma
-  50.000 kelimelik Türkçe kelime haznesi, konuşma dili kısaltma çözümleyici ("geliyrm" → "geliyorum") ve parmağınızı kaldırmadan kaydırarak yazma desteğiyle zahmetsizce yazın.
+  275.000+ kelimelik Türkçe kelime haznesi, konuşma dili kısaltma çözümleyici ("geliyrm" → "geliyorum") ve parmağınızı kaldırmadan kaydırarak yazma desteğiyle zahmetsizce yazın.
 
   • Akıllı Pano, Boşluksuz IBAN & SMS Kodu Cımbızı
   Uzun mesajların içindeki TR... IBAN numaralarını otomatik tanır ve banka uygulamalarına tek dokunuşla boşluksuz yapıştırır. Kopyalanan doğrulama mesajlarındaki güvenlik kodlarını üst barda anında sunar. Önemli IBAN ve adreslerinizi sabitleyerek her an elinizin altında tutun.
@@ -110,7 +110,7 @@ How to test the keyboard extension:
 3. Tap inside the "Hemen Deneyin" live test field on the first tab ("Klavyem") of the NumBoard app (or any text field in Notes/Messages) and hold the Globe icon at the bottom-left to select "NumBoard".
 
 Features to try:
-- Dedicated 1–0 number row, Turkish Q typing, 50k offline word predictions, and glide/swipe typing.
+- Dedicated 1–0 number row, Turkish Q typing, 275k+ offline word predictions, and glide/swipe typing.
 - Hold "123" and slide onto any punctuation mark, then release to insert and auto-return to letters.
 - Tap the Clipboard icon on the top-left of the keyboard suggestion bar to paste saved snippets/IBANs.
 - Create text shortcuts under the "Kısayollar" tab (e.g., "@@") and press Space while typing to expand.

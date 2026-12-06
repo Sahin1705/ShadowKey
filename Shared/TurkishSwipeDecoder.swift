@@ -194,14 +194,14 @@ public final class TurkishSwipeDecoder {
             considerWord(scalars: scalars, wordString: userWord, utf8Ptr: nil, byteLen: 0, freqCost: bonus)
         }
 
-        // 2. Stream frequency-ranked 50,000-word corpus directly over UTF-8 bytes (zero String allocation for non-winners!)
+        // 2. Stream frequency-ranked 277,000-word corpus directly over UTF-8 bytes (zero String allocation for non-winners!)
         var scalarScratch: [UnicodeScalar] = []
         scalarScratch.reserveCapacity(24)
 
         predictor.internalCorpus.enumerateSwipeCandidates(
             startFoldedBytes: startBytes,
             endFoldedSet: endByteSet,
-            maxRankPerStart: 2500
+            maxRankPerStart: 4200
         ) { ptr, len, rankIdx in
             guard Self.decodeUTF8Scalars(ptr: ptr, len: len, into: &scalarScratch),
                   scalarScratch.count >= 2 else { return }
