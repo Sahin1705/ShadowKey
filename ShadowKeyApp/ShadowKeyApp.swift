@@ -881,6 +881,13 @@ struct TypingPreferencesTab: View {
     let onOpenGuide: () -> Void
     let onOpenSetupDetails: () -> Void
     @State private var confirmingResetWords = false
+    @State private var showingChangelog = false
+
+    private var appVersionText: String {
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.10"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
+        return "v\(ver) (Build \(build))"
+    }
 
     var body: some View {
         NavigationStack {
@@ -1074,6 +1081,42 @@ struct TypingPreferencesTab: View {
                         .padding(.vertical, 2)
                     }
                 }
+
+                Section {
+                    HStack(spacing: 13) {
+                        AppleIconBadge(symbol: "tag.fill", color: .blue)
+                        Text("Yüklü Sürüm")
+                        Spacer()
+                        Text(appVersionText)
+                            .font(.subheadline.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Button {
+                        showingChangelog = true
+                    } label: {
+                        HStack(spacing: 13) {
+                            AppleIconBadge(symbol: "sparkles.rectangle.stack.fill", color: .purple)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Eklenen ve Değişen Yenilikler")
+                                    .foregroundStyle(.primary)
+                                Text("Son 10 sürümün tüm geliştirme geçmişi")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .buttonStyle(.plain)
+                } header: {
+                    Text("Sürüm ve Yenilikler")
+                } footer: {
+                    Text("NumBoard \(appVersionText) • %100 Cihaz İçi Türkçe Klavye")
+                }
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Ayarlar")
@@ -1082,6 +1125,9 @@ struct TypingPreferencesTab: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     HelpToolbarButton(action: onOpenGuide)
                 }
+            }
+            .sheet(isPresented: $showingChangelog) {
+                ChangelogSheet(currentVersionText: appVersionText)
             }
             .confirmationDialog(
                 "Öğrenilen kelimeler sıfırlansın mı?",
@@ -2280,6 +2326,207 @@ private extension HapticLevel {
         case .medium: return "Orta"
         case .tok: return "Tok"
         case .heavy: return "Güçlü"
+        }
+    }
+}
+
+// MARK: - Last 10 Versions Changelog Sheet
+
+private struct AppReleaseNote: Identifiable {
+    let version: String
+    let build: String
+    let title: String
+    let highlights: [String]
+    let isCurrent: Bool
+
+    var id: String { version }
+
+    static let history: [AppReleaseNote] = [
+        AppReleaseNote(
+            version: "v0.10",
+            build: "Build 9",
+            title: "Sürüm Takibi & Yenilik Geçmişi",
+            highlights: [
+                "Ayarlar sekmesine canlı Sürüm ve Build numarası göstergesi eklendi.",
+                "Son 10 sürümdeki tüm eklenen ve değişen yenilikleri içeren geçmiş ekranı eklendi.",
+                "Kablosuz OTA kurulum sayfasına Safari tarayıcı uyarısı eklendi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
+            version: "v0.09",
+            build: "Build 8",
+            title: "Kesme ve Tırnak İşareti Sonrası Harfe Dönüş",
+            highlights: [
+                "123 ekranından kesme veya tırnak (' / \") konulduğunda (ör. Kader'den, 2026'da) otomatik olarak Türkçe harf klavyesine dönüş eklendi.",
+                "Cümle başında çift tırnak açıldığında ilk harfin büyük başlaması sağlandı."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.08",
+            build: "Build 7",
+            title: "NumBoard Marka Yenilemesi & Kablosuz Kurulum",
+            highlights: [
+                "Uygulama ve klavye görünen ismi NumBoard olarak yenilendi.",
+                "Safari üzerinden bilgisayarsız 4G/5G kablosuz OTA kurulum ve güncelleme altyapısı kuruldu."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.07",
+            build: "Build 6",
+            title: "Tüm Cihazlara Uyum & App Store Hazırlığı",
+            highlights: [
+                "iPhone SE, mini, Pro Max, iPad uyumluluk modu ve yatay (Dynamic Island korumalı) ekranlar için 22 farklı düzen optimizasyonu yapıldı.",
+                "Apple PrivacyInfo.xcprivacy bildirimi ve iki dilli Gizlilik Politikası eklendi."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.06",
+            build: "Build 4–5",
+            title: "Hoş Geldiniz Ekranı, ? Rehberi & Geniş 123 Tuşu",
+            highlights: [
+                "İlk açılış Hoş Geldiniz tanıtımı ve 4 adımlı kurulum detay menüsü eklendi.",
+                "Tüm sekmelerin sağ üstüne arama destekli ? Özellikler Kılavuzu konuldu.",
+                "Sol alttaki 123 tuşu ele rahat oturacak şekilde yaklaşık iki kat genişletildi."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.05",
+            build: "Build 3",
+            title: "123 Basılı Tut ve Sürükleyerek Noktalama",
+            highlights: [
+                "123 tuşuna basılı tutup parmağı kaldırmadan noktalama işaretine sürükleyip bırakınca işareti yazıp anında harflere dönme özelliği eklendi.",
+                "Sürükleme sırasında #+= üzerinden geçerek ikinci sembol sayfasına erişim sağlandı."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.04",
+            build: "Build 2",
+            title: "Saf iPhone Arayüzü, Üst Sol Pano & .com Koruması",
+            highlights: [
+                "Uygulama Klavyem, Panom, Kısayollar ve Ayarlar olarak 4 sekmeli saf iOS tasarımına geçirildi.",
+                "Pano simgesi üst öneri barının soluna alındı; e-posta (.com) büyük harf koruması ve 2 boşluk noktalama kuralı eklendi."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.03",
+            build: "Build 1.3",
+            title: "İsteğe Bağlı Sembol İpuçları & Akıllı Yapıştırma",
+            highlights: [
+                "Tuş üstü küçük noktalama ipuçlarını tercihe göre gizleme/gösterme ayarı eklendi.",
+                "Kelime + 1 boşluk sonrasında konulan noktalama işaretini otomatik kelime sonuna bitiştirme eklendi."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.02",
+            build: "Build 1.2",
+            title: "240Hz Çoklu Dokunuş & Akıllı Cımbızlar",
+            highlights: [
+                "Hızlı çift başparmak yazımda harf atlamayı sıfırlayan 240Hz çoklu dokunuş motoru yazıldı.",
+                "Boşluksuz IBAN cımbızı, SMS doğrulama kodu (🔑 OTP) yakalayıcı, kısayollar, sola kaydırarak kelime silme ve ⇧ harf çevirici eklendi."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.01",
+            build: "Build 1.0",
+            title: "İlk Çekirdek Sürüm",
+            highlights: [
+                "Üstte sabit 1–0 rakam satırlı Türkçe Q klavye, 50.000 kelimelik Türkçe sözlük ve kaydırarak yazma motoru kuruldu.",
+                "Saf Siyah OLED görünümü, boşluk tuşu imleç kaydırma (Trackpad) ve yerel pano geçmişi oluşturuldu."
+            ],
+            isCurrent: false
+        )
+    ]
+}
+
+private struct ChangelogSheet: View {
+    let currentVersionText: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 13) {
+                        AppleIconBadge(symbol: "checkmark.seal.fill", color: .green)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Aktif Kurulu Sürüm")
+                                .font(.subheadline.weight(.semibold))
+                            Text(currentVersionText)
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+
+                Section("Son 10 Sürüm Geçmişi") {
+                    ForEach(AppReleaseNote.history) { note in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Text(note.version)
+                                    .font(.subheadline.monospacedDigit().weight(.bold))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        (note.isCurrent ? Color.accentColor : Color.secondary).opacity(0.16),
+                                        in: Capsule()
+                                    )
+                                    .foregroundStyle(note.isCurrent ? Color.accentColor : .primary)
+
+                                Text(note.build)
+                                    .font(.caption.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(.secondary)
+
+                                if note.isCurrent {
+                                    Text("Güncel")
+                                        .font(.caption2.weight(.bold))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Color.green.opacity(0.16), in: Capsule())
+                                        .foregroundStyle(.green)
+                                }
+                                Spacer()
+                            }
+
+                            Text(note.title)
+                                .font(.body.weight(.semibold))
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                ForEach(note.highlights, id: \.self) { line in
+                                    HStack(alignment: .top, spacing: 7) {
+                                        Text("•")
+                                            .font(.footnote.weight(.bold))
+                                            .foregroundStyle(.secondary)
+                                        Text(line)
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Yenilikler")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kapat") { dismiss() }
+                        .fontWeight(.semibold)
+                }
+            }
         }
     }
 }
