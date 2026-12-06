@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>NumBoard — Safari Kablosuz Kurulum</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f2f2f7;
+      --card: #ffffff;
+      --text: #1c1c1e;
+      --muted: #6c6c70;
+      --accent: #007aff;
+      --border: rgba(0,0,0,0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000000;
+        --card: #1c1c1e;
+        --text: #f5f5f7;
+        --muted: #98989d;
+        --accent: #0a84ff;
+        --border: rgba(255,255,255,0.12);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 18px;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 32px 24px;
+      text-align: center;
+      box-shadow: 0 12px 34px rgba(0,0,0,0.16);
+    }
+    img.icon {
+      width: 88px;
+      height: 88px;
+      border-radius: 20px;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+    }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(48, 209, 88, 0.16);
+      color: #28cd41;
+      margin-bottom: 8px;
+    }
+    h1 {
+      font-size: 28px;
+      margin: 0 0 6px;
+      letter-spacing: -0.02em;
+    }
+    p.sub {
+      color: var(--muted);
+      font-size: 15px;
+      margin: 0 0 24px;
+      line-height: 1.45;
+    }
+    a.install-btn {
+      display: block;
+      width: 100%;
+      background: var(--accent);
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 17px;
+      font-weight: 600;
+      padding: 16px 20px;
+      border-radius: 14px;
+      margin-bottom: 14px;
+    }
+    a.install-btn:active {
+      opacity: 0.82;
+    }
+    .note {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+      text-align: left;
+      background: rgba(128,128,128,0.1);
+      padding: 12px 14px;
+      border-radius: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img class="icon" src="ota/icon-512.png" alt="NumBoard">
+    <div><span class="badge">Sürüm 1.1 (Yapı 8) • Kablosuz OTA</span></div>
+    <h1>NumBoard</h1>
+    <p class="sub">Kayıtlı iPhone cihazlarınız için Safari üzerinden tek dokunuşla kablosuz kurulum ve güncelleme.</p>
+
+    <a class="install-btn" href="itms-services://?action=download-manifest&url=https%3A%2F%2Fsahin1705.github.io%2FShadowKey%2Fota%2Fmanifest.plist">
+      Telefona Kur / Güncelle
+    </a>
+
+    <div class="note">
+      <strong>Kullanım Notu:</strong><br>
+      1. Bu sayfayı <strong>Safari</strong> tarayıcısında açın.<br>
+      2. Yukarıdaki mavi butona dokunup çıkan pencerede <strong>"Yükle"</strong> seçin.<br>
+      3. Ana ekrana dönün; NumBoard birkaç saniye içinde güncellenir.
+    </div>
+  </div>
+</body>
+</html>
