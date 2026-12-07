@@ -361,12 +361,15 @@ struct HomeKeyboardTab: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
+            }
 
-                if vm.hasExtraSystemKeyboards {
+            if vm.hasExtraSystemKeyboards {
+                Section {
                     BuiltInKeyboardInfoBox(actionTitle: "Klavye Ayarlarını Aç") {
                         vm.openSystemSettings()
                     }
-                    .padding(.vertical, 4)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
             }
         } else {
@@ -953,8 +956,8 @@ struct TypingPreferencesTab: View {
     @State private var settingsTestText = ""
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.19"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "18"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.20"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "19"
         return "v\(ver) (Build \(build))"
     }
 
@@ -1743,7 +1746,8 @@ private struct WelcomeOnboardingView: View {
 
                 Section {
                     BuiltInKeyboardInfoBox(actionTitle: nil, onAction: nil)
-                        .padding(.vertical, 2)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 } header: {
                     Text("Önemli Kurulum Uyarısı")
                 }
@@ -1891,6 +1895,13 @@ private struct FullFeaturesGuideSheet: View {
     ]
 
     private static let allEntries: [GuideEntry] = [
+        GuideEntry(
+            category: "Pratik Parmak Hareketleri",
+            symbol: "keyboard.chevron.compact.down",
+            color: .blue,
+            title: "Üst Şeritten Tek Dokunuşla Klavyeyi Kapatma",
+            detail: "Pano simgesinin hemen yanındaki klavye indirme tuşuna dokunarak, klavyeyi zorunlu açık tutan uygulamalarda bile tek dokunuşta klavyeyi gizleyebilirsiniz."
+        ),
         GuideEntry(
             category: "Pratik Parmak Hareketleri",
             symbol: "textformat.123",
@@ -2133,11 +2144,14 @@ private struct FullFeaturesGuideSheet: View {
                             .padding(.vertical, 3)
                         }
                         .buttonStyle(.plain)
-
-                        BuiltInKeyboardInfoBox(actionTitle: nil, onAction: nil)
-                            .padding(.vertical, 4)
                     } header: {
                         Text("Kurulum ve Tanıtım")
+                    }
+
+                    Section {
+                        BuiltInKeyboardInfoBox(actionTitle: nil, onAction: nil)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
                     }
                 }
 
@@ -2183,9 +2197,10 @@ private struct BuiltInKeyboardInfoBox: View {
                     .padding(.top, 1)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Karışmaması İçin Yalnızca NumBoard ve Emoji Bırakın")
+                    Text("Yalnızca NumBoard ve Emoji Bırakın")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text("Ayarlar → Genel → Klavye → Klavyeler → Düzenle menüsünden iOS'un kendi yerleşik Türkçe/İngilizce klavyesini silin. Diğer klavyeler açık kalırsa klavye geçişi sürekli döngüye girip karışabilir.")
                         .font(.footnote)
@@ -2194,27 +2209,20 @@ private struct BuiltInKeyboardInfoBox: View {
                 }
             }
 
-            HStack(spacing: 6) {
-                Label("NumBoard", systemImage: "checkmark.circle.fill")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.green.opacity(0.15), in: Capsule())
-                    .foregroundStyle(.green)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    pillBadge(title: "NumBoard", icon: "checkmark.circle.fill", color: .green)
+                    pillBadge(title: "Emoji", icon: "checkmark.circle.fill", color: .green)
+                    pillBadge(title: "iOS Klavye", icon: "xmark.circle.fill", color: .red)
+                }
 
-                Label("Emoji", systemImage: "checkmark.circle.fill")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.green.opacity(0.15), in: Capsule())
-                    .foregroundStyle(.green)
-
-                Label("iOS Klavye (Silin)", systemImage: "xmark.circle.fill")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.red.opacity(0.14), in: Capsule())
-                    .foregroundStyle(.red)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        pillBadge(title: "NumBoard", icon: "checkmark.circle.fill", color: .green)
+                        pillBadge(title: "Emoji", icon: "checkmark.circle.fill", color: .green)
+                    }
+                    pillBadge(title: "iOS Klavye (Silin)", icon: "xmark.circle.fill", color: .red)
+                }
             }
 
             if let actionTitle, let onAction {
@@ -2230,12 +2238,27 @@ private struct BuiltInKeyboardInfoBox: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(12)
-        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(Color.orange.opacity(0.28), lineWidth: 0.8)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.30), lineWidth: 0.8)
         )
+    }
+
+    private func pillBadge(title: String, icon: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+            Text(title)
+                .lineLimit(1)
+        }
+        .font(.caption.weight(.semibold))
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(color.opacity(0.15), in: Capsule())
+        .foregroundStyle(color)
     }
 }
 
@@ -2670,6 +2693,17 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.20",
+            build: "Build 19",
+            title: "Klavye Kapatma Tuşu, Balon Sınır Düzeltmesi & Bilgi Kutusu Cilası",
+            highlights: [
+                "Üst şeritte Pano simgesinin hemen yanına, klavyeyi zorunlu açık tutan uygulamalarda bile tek dokunuşta gizleyen estetik Klavye Kapatma tuşu eklendi.",
+                "Üst rakam satırındaki (1–0) tuşlara basılı tutulduğunda açılan sembol balonunun üst kenar ve köşelerden kesilmesi giderildi; '↺ Geri Getir' simgesi netleştirildi.",
+                "Kurulum bilgi kutusundaki başlık taşması, rozetlerin satır bölmesi ve içiçe çerçeve görünümü tamamen düzeltildi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.19",
             build: "Build 18",
             title: "Kurulum Bilgi Kutusu, {pano} Şablonları & Hızlı Para Birimi (₺)",
@@ -2679,7 +2713,7 @@ private struct AppReleaseNote: Identifiable {
                 "Üst rakam satırında basılı tutarak hızlı sembol ve para birimi yazımı eklendi (0 → ₺, 4 → $, 3 → €, 5 → %).",
                 "Ayarlar sekmesine anlık Canlı Deneme Kutusu ve Tam Erişim kapalıyken şeffaf durum bilgilendirmesi eklendi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.18",
@@ -2767,17 +2801,6 @@ private struct AppReleaseNote: Identifiable {
                 "Yazdığınız harflere göre sıradaki en olası Türkçe harfin görünmez dokunma alanını büyüten uzamsal-sözlük motoru eklendi.",
                 "Parmağınız komşu tuşun kenarına kaysa bile (ör. 'akş' sonrası S yerine A, 'geliyor' sonrası I yerine U) doğru harfi yakalar; tuşun tam ortasına yapılan net basışlara müdahale etmez.",
                 "Ayarlar → Akıllı Yazım Yardımcıları altına 'Akıllı Tuş Hedefleme' anahtarı eklendi."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.10",
-            build: "Build 9",
-            title: "Sürüm Takibi & Yenilik Geçmişi",
-            highlights: [
-                "Ayarlar sekmesine canlı Sürüm ve Build numarası göstergesi eklendi.",
-                "Son 10 sürümdeki tüm eklenen ve değişen yenilikleri içeren geçmiş ekranı eklendi.",
-                "Kablosuz OTA kurulum sayfasına Safari tarayıcı uyarısı eklendi."
             ],
             isCurrent: false
         )

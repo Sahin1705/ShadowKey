@@ -212,7 +212,7 @@ final class ShadowKeyStoreTests: XCTestCase {
         XCTAssertTrue(TurkishPredictor.isValidLearnableWord("İstanbul'a"))
         XCTAssertFalse(TurkishPredictor.isValidLearnableWord("nasılsın?"))
         XCTAssertFalse(TurkishPredictor.isValidLearnableWord("kalp❤️"))
-        XCTAssertFalse(TurkishPredictor.isValidLearnableWord("↩ Geri Getir"))
+        XCTAssertFalse(TurkishPredictor.isValidLearnableWord("↺ Geri Getir"))
         XCTAssertFalse(TurkishPredictor.isValidLearnableWord("Kader'"))
 
         // 3. 15,000-word personal saturation + stamp-cached warm reload speed

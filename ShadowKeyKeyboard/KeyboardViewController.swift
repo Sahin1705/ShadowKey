@@ -174,11 +174,13 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private let canvasView = PassthroughTopView()
     private var canvasHeightConstraint: NSLayoutConstraint?
 
-    // Top Bar: [ Pano | Prediction 1 | Prediction 2 ]
+    // Top Bar: [ Pano | Dismiss Keyboard | Prediction 1 | Prediction 2 ]
     private let topBar = PassthroughTopView()
     private let slot1Control = TopSlotControl()
+    private let dismissKeyboardControl = TopSlotControl()
     private let slot2Control = TopSlotControl()
     private let slot3PanoControl = TopSlotControl()
+    private let divider0 = UIView()
     private let divider1 = UIView()
     private let divider2 = UIView()
 
@@ -445,15 +447,20 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         ])
         canvasHeightConstraint = hc
 
-        // Top Bar: [ Pano | Prediction 1 | Prediction 2 ]
+        // Top Bar: [ Pano | Dismiss Keyboard | Prediction 1 | Prediction 2 ]
+        slot1Control.accessibilityLabel = "Pano"
         slot1Control.addTarget(self, action: #selector(handleSlot1Tap), for: .touchUpInside)
+        dismissKeyboardControl.accessibilityLabel = "Klavyeyi Kapat"
+        dismissKeyboardControl.addTarget(self, action: #selector(handleDismissKeyboardTap), for: .touchUpInside)
         slot2Control.addTarget(self, action: #selector(handleSlot2Tap), for: .touchUpInside)
         slot3PanoControl.addTarget(self, action: #selector(handleSlot3Tap), for: .touchUpInside)
 
         topBar.isMultipleTouchEnabled = true
         topBar.addSubview(slot1Control)
+        topBar.addSubview(dismissKeyboardControl)
         topBar.addSubview(slot2Control)
         topBar.addSubview(slot3PanoControl)
+        topBar.addSubview(divider0)
         topBar.addSubview(divider1)
         topBar.addSubview(divider2)
         canvasView.addSubview(topBar)
@@ -674,20 +681,23 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
         topBar.frame = CGRect(x: activeX, y: 0, width: activeW, height: barH)
 
-        // Centered with top cushion: [ Pano (iconW) | Prediction 1 | Prediction 2 ]
+        // Centered with top cushion: [ Pano (iconW) | Dismiss (iconW) | Prediction 1 | Prediction 2 ]
         let slotH: CGFloat = isLandscape ? 22.0 : 24.0
         let slotY: CGFloat = isLandscape ? 3.0 : 3.5
-        let iconW: CGFloat = activeW < 350 ? 44.0 : 48.0
-        let predSlotW = max(80.0, (activeW - iconW) / 2.0)
+        let iconW: CGFloat = activeW < 350 ? 38.0 : 42.0
+        let leftIconsTotalW = iconW * 2.0
+        let predSlotW = max(72.0, (activeW - leftIconsTotalW) / 2.0)
 
         slot1Control.frame = CGRect(x: 0, y: slotY, width: iconW, height: slotH)
-        slot2Control.frame = CGRect(x: iconW, y: slotY, width: predSlotW, height: slotH)
-        slot3PanoControl.frame = CGRect(x: iconW + predSlotW, y: slotY, width: predSlotW, height: slotH)
+        dismissKeyboardControl.frame = CGRect(x: iconW, y: slotY, width: iconW, height: slotH)
+        slot2Control.frame = CGRect(x: leftIconsTotalW, y: slotY, width: predSlotW, height: slotH)
+        slot3PanoControl.frame = CGRect(x: leftIconsTotalW + predSlotW, y: slotY, width: predSlotW, height: slotH)
 
         let divH: CGFloat = isLandscape ? 16 : 18
         let divY = slotY + (slotH - divH) / 2
-        divider1.frame = CGRect(x: round(iconW), y: divY, width: 0.6, height: divH)
-        divider2.frame = CGRect(x: round(iconW + predSlotW), y: divY, width: 0.6, height: divH)
+        divider0.frame = CGRect(x: round(iconW), y: divY, width: 0.6, height: divH)
+        divider1.frame = CGRect(x: round(leftIconsTotalW), y: divY, width: 0.6, height: divH)
+        divider2.frame = CGRect(x: round(leftIconsTotalW + predSlotW), y: divY, width: 0.6, height: divH)
 
         let contentH = max(112, effectiveH - barH)
         let contentFrame = CGRect(x: activeX, y: barH, width: activeW, height: contentH)
@@ -952,6 +962,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         topBar.backgroundColor = palette.canvas
         keyGridContainer.backgroundColor = palette.canvas
 
+        divider0.backgroundColor = palette.dividerColor
         divider1.backgroundColor = palette.dividerColor
         divider2.backgroundColor = palette.dividerColor
 
@@ -1138,6 +1149,14 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             }
             return
         }
+        dismissKeyboardControl.configureIcon(
+            systemName: "keyboard.chevron.compact.down",
+            color: palette.textPrimary.withAlphaComponent(0.82),
+            pointSize: 15.5,
+            weight: .medium
+        )
+        dismissKeyboardControl.isEnabled = true
+
         if isShowingClipboard {
             activeSlots = []
             middlePredictionSlot = nil
@@ -1194,7 +1213,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             let activeRecovery: PredictionSlot? = {
                 if let rec = lastDeletedRecovery {
                     if ProcessInfo.processInfo.systemUptime < rec.expiresAt {
-                        return PredictionSlot(display: "↩ Geri Getir", insertion: rec.text, replaceCount: 0, isPrimary: false)
+                        return PredictionSlot(display: "↺ Geri Getir", insertion: rec.text, replaceCount: 0, isPrimary: false)
                     } else {
                         lastDeletedRecovery = nil
                     }
@@ -2202,7 +2221,27 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         toggleClipboardView()
     }
 
+    @objc private func handleDismissKeyboardTap() {
+        cancelAllCharTouches()
+        stopDeleteTimer()
+        if isShowingClipboard {
+            setClipboardVisible(false)
+        }
+        triggerHaptic()
+        playClickIfEnabled()
+        predictor.flushIfNeeded(force: true)
+        dismissKeyboard()
+    }
+
     @objc private func handleSlot2Tap() {
+        dismissKeyboardControl.configureIcon(
+            systemName: "keyboard.chevron.compact.down",
+            color: palette.textPrimary.withAlphaComponent(0.82),
+            pointSize: 15.5,
+            weight: .medium
+        )
+        dismissKeyboardControl.isEnabled = true
+
         if isShowingClipboard { return }
         if settings.predictiveText {
             if let slot = middlePredictionSlot {
@@ -2222,6 +2261,14 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     @objc private func handleSlot3Tap() {
+        dismissKeyboardControl.configureIcon(
+            systemName: "keyboard.chevron.compact.down",
+            color: palette.textPrimary.withAlphaComponent(0.82),
+            pointSize: 15.5,
+            weight: .medium
+        )
+        dismissKeyboardControl.isEnabled = true
+
         if isShowingClipboard {
             setClipboardVisible(false)
             return
@@ -2287,7 +2334,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             }
             textDocumentProxy.insertText(slot.insertion)
             simulated = String(rawBefore.dropLast(min(rawBefore.count, slot.replaceCount))) + slot.insertion
-            if shouldLearnPersonalWords && slot.display != "↩ Geri Getir" {
+            if shouldLearnPersonalWords && slot.display != "↺ Geri Getir" {
                 let cleanWord = slot.insertion.trimmingCharacters(in: .whitespacesAndNewlines)
                 predictor.recordWord(cleanWord, previousWord: parsed.previousWord, boost: 1)
             }
@@ -2716,6 +2763,14 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         syncClipboardIfNeeded()
         predictor.refreshClipboardOTP()
+        dismissKeyboardControl.configureIcon(
+            systemName: "keyboard.chevron.compact.down",
+            color: palette.textPrimary.withAlphaComponent(0.82),
+            pointSize: 15.5,
+            weight: .medium
+        )
+        dismissKeyboardControl.isEnabled = true
+
         if isShowingClipboard {
             clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: palette.isLight)
         }
@@ -2785,6 +2840,14 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             store.lastPasteboardChangeCount = UIPasteboard.general.changeCount
             store.upsertSnippet(title: nil, text: str, isPinned: true)
         }
+        dismissKeyboardControl.configureIcon(
+            systemName: "keyboard.chevron.compact.down",
+            color: palette.textPrimary.withAlphaComponent(0.82),
+            pointSize: 15.5,
+            weight: .medium
+        )
+        dismissKeyboardControl.isEnabled = true
+
         if isShowingClipboard {
             clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: palette.isLight)
         }
@@ -3145,11 +3208,18 @@ private final class KeyCalloutView: UIView {
         layer.borderColor = isLight ? UIColor(white: 0.75, alpha: 1).cgColor : UIColor(white: 0.42, alpha: 1).cgColor
         label.textColor = isLight ? .black : .white
 
-        let w: CGFloat = max(44, keyFrame.width + 16)
-        let h: CGFloat = 50
+        let availableAbove = keyFrame.minY - 3
+        let isTopRowConstrained = availableAbove < 50
+        let h: CGFloat = isTopRowConstrained ? max(30, min(34, availableAbove - 2)) : 50
+        let w: CGFloat = max(isTopRowConstrained ? 40 : 44, keyFrame.width + (isTopRowConstrained ? 12 : 16))
+        label.font = .systemFont(ofSize: isTopRowConstrained ? 21 : 28, weight: .semibold)
+        layer.cornerRadius = isTopRowConstrained ? 9 : 10
+
+        let y = max(2.5, keyFrame.minY - h - (isTopRowConstrained ? 2.5 : 4))
+        // Keep top-row callouts inside iOS 27's rounded glass platter corners (~24pt radius) so '1' and '0' never clip
+        let horizontalMargin: CGFloat = (y < 16) ? 18 : 6
         let rawX = keyFrame.midX - w / 2
-        let clampedX = min(max(6, rawX), containerBounds.width - w - 6)
-        let y = keyFrame.minY - h - 4
+        let clampedX = min(max(horizontalMargin, rawX), containerBounds.width - w - horizontalMargin)
 
         frame = CGRect(x: clampedX, y: y, width: w, height: h)
         label.frame = bounds
