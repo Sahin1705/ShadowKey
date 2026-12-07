@@ -95,6 +95,7 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
     var onPasteCustomText: ((String) -> Void)?
     var onBackToKeyboard: (() -> Void)?
     var onPinCurrentSelectionOrClipboard: (() -> Void)?
+    var onItemsChanged: (() -> Void)?
 
     private let store = ShadowKeyStore.shared
     private var allItems: [ClipItem] = []
@@ -291,6 +292,7 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
     @objc private func handleClear() {
         store.clearUnpinned()
         reload(hasFullAccess: hasFullAccessFlag, background: backgroundColor ?? .black, isLight: isLightMode)
+        onItemsChanged?()
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -310,11 +312,13 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
             guard let self else { return }
             self.store.togglePin(id: item.id)
             self.reload(hasFullAccess: self.hasFullAccessFlag, background: self.backgroundColor ?? .black, isLight: self.isLightMode)
+            self.onItemsChanged?()
         }
         cell.onDelete = { [weak self] in
             guard let self else { return }
             self.store.deleteClip(id: item.id)
             self.reload(hasFullAccess: self.hasFullAccessFlag, background: self.backgroundColor ?? .black, isLight: self.isLightMode)
+            self.onItemsChanged?()
         }
         return cell
     }

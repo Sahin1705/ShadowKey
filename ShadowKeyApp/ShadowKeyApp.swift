@@ -931,8 +931,8 @@ struct TypingPreferencesTab: View {
     @State private var showingBackupImporter = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.15"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "14"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.16"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "15"
         return "v\(ver) (Build \(build))"
     }
 
@@ -2502,6 +2502,16 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.16",
+            build: "Build 15",
+            title: "Canlı Pano Sayacı & Anlık Kopya Algılama",
+            highlights: [
+                "Pano çekmecesi açıkken öğe silindiğinde, geçmiş temizlendiğinde veya sabitlendiğinde üstteki Pano (N) sayacının anında güncellenmesi sağlandı.",
+                "Pano açıkken dış uygulamalardan yeni bir metin kopyalandığında panoyu kapatıp açmaya gerek kalmadan listenin ve sayacın canlı yenilenmesi eklendi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.15",
             build: "Build 14",
             title: "Sade Üst Şerit & Sistem Emoji Bütünlüğü",
@@ -2509,7 +2519,7 @@ private struct AppReleaseNote: Identifiable {
                 "Sistemin kendi tam emoji klavyesi alttan doğrudan açıldığı için üst şeritteki gereksiz 😊 emoji ikonu ve çekmecesi kaldırılarak öneri alanı genişletildi.",
                 "Yazı içindeki akıllı Türkçe kelime → emoji önerileri (kalp → ❤️, tebrikler → 🎉, maşallah → 🧿) korundu."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.14",
@@ -2594,17 +2604,6 @@ private struct AppReleaseNote: Identifiable {
             highlights: [
                 "iPhone SE, mini, Pro Max, iPad uyumluluk modu ve yatay (Dynamic Island korumalı) ekranlar için 22 farklı düzen optimizasyonu yapıldı.",
                 "Apple PrivacyInfo.xcprivacy bildirimi ve iki dilli Gizlilik Politikası eklendi."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.06",
-            build: "Build 4–5",
-            title: "Hoş Geldiniz Ekranı, ? Rehberi & Geniş 123 Tuşu",
-            highlights: [
-                "İlk açılış Hoş Geldiniz tanıtımı ve 4 adımlı kurulum detay menüsü eklendi.",
-                "Tüm sekmelerin sağ üstüne arama destekli ? Özellikler Kılavuzu konuldu.",
-                "Sol alttaki 123 tuşu ele rahat oturacak şekilde yaklaşık iki kat genişletildi."
             ],
             isCurrent: false
         )

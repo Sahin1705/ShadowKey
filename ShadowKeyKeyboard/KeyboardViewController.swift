@@ -233,6 +233,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     private var longPressTimer: Timer?
     private var isLongPressSymbolActive = false
+    private var clipboardWatchTimer: Timer?
 
     private var lastShiftTapTime: TimeInterval = 0
     private var lastSpaceTapTime: TimeInterval = 0
@@ -286,6 +287,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     deinit {
         stopDeleteTimer()
         stopLongPressTimer()
+        stopClipboardWatchTimer()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -368,6 +370,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         cancelAllCharTouches()
         stopDeleteTimer()
         stopLongPressTimer()
+        stopClipboardWatchTimer()
         swipeTrailView.clearImmediately()
         keyCallout.hide()
     }
@@ -377,8 +380,14 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         keyCallout.hide()
     }
 
+    public override func selectionDidChange(_ textInput: UITextInput?) {
+        super.selectionDidChange(textInput)
+        checkExternalPasteboardChangeIfNeeded()
+    }
+
     public override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        checkExternalPasteboardChangeIfNeeded()
         lastSimulatedContext = nil
         didJustInsertDoubleSpacePeriod = false
         if let swiped = lastCommittedSwipeWord,
@@ -574,6 +583,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         clipboardPanel.onPinCurrentSelectionOrClipboard = { [weak self] in
             self?.pinSelectionOrPasteboard()
+        }
+        clipboardPanel.onItemsChanged = { [weak self] in
+            self?.refreshPredictionsBar()
         }
         canvasView.addSubview(clipboardPanel)
 
@@ -2608,11 +2620,34 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         setClipboardVisible(!isShowingClipboard)
     }
 
+    private func checkExternalPasteboardChangeIfNeeded() {
+        guard hasFullAccess else { return }
+        if UIPasteboard.general.changeCount != store.lastPasteboardChangeCount {
+            handlePasteboardChange()
+        }
+    }
+
+    private func startClipboardWatchTimerIfNeeded() {
+        stopClipboardWatchTimer()
+        guard hasFullAccess else { return }
+        clipboardWatchTimer = Timer.scheduledTimer(withTimeInterval: 0.65, repeats: true) { [weak self] _ in
+            self?.checkExternalPasteboardChangeIfNeeded()
+        }
+    }
+
+    private func stopClipboardWatchTimer() {
+        clipboardWatchTimer?.invalidate()
+        clipboardWatchTimer = nil
+    }
+
     private func setClipboardVisible(_ visible: Bool) {
         isShowingClipboard = visible
         if visible {
             syncClipboardIfNeeded()
             clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: palette.isLight)
+            startClipboardWatchTimerIfNeeded()
+        } else {
+            stopClipboardWatchTimer()
         }
         keyGridContainer.isHidden = visible
         clipboardPanel.isHidden = !visible
@@ -2625,6 +2660,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         if let selected = textDocumentProxy.selectedText, !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             store.upsertSnippet(title: nil, text: selected, isPinned: true)
         } else if hasFullAccess, UIPasteboard.general.hasStrings, let str = UIPasteboard.general.string {
+            store.lastPasteboardChangeCount = UIPasteboard.general.changeCount
             store.upsertSnippet(title: nil, text: str, isPinned: true)
         }
         if isShowingClipboard {
