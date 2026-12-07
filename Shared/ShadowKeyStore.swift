@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 public enum HapticLevel: String, Codable, CaseIterable, Sendable {
     case off = "off"
@@ -131,6 +132,7 @@ public struct ShadowKeySettings: Codable, Equatable, Sendable {
     public var oneHandedMode: OneHandedMode = .off
     public var theme: KeyboardTheme = .pureOLED
     public var heightPreset: HeightPreset = .standard
+    public var heightOffset: Double = 0
     public var cursorSpeed: CursorSpeed = .balanced
     public var maxHistoryCount: Int = 40
 
@@ -152,6 +154,7 @@ public struct ShadowKeySettings: Codable, Equatable, Sendable {
         oneHandedMode = try c.decodeIfPresent(OneHandedMode.self, forKey: .oneHandedMode) ?? .off
         theme = try c.decodeIfPresent(KeyboardTheme.self, forKey: .theme) ?? .pureOLED
         heightPreset = try c.decodeIfPresent(HeightPreset.self, forKey: .heightPreset) ?? .standard
+        heightOffset = try c.decodeIfPresent(Double.self, forKey: .heightOffset) ?? 0
         cursorSpeed = try c.decodeIfPresent(CursorSpeed.self, forKey: .cursorSpeed) ?? .balanced
         maxHistoryCount = try c.decodeIfPresent(Int.self, forKey: .maxHistoryCount) ?? 40
     }
@@ -418,6 +421,7 @@ public enum ShadowKeyText {
 
 public final class ShadowKeyStore {
     public static let appGroupID = "group.com.sahin.shadowkey"
+    public static let settingsChangedDarwinNotification = "com.sahin.shadowkey.settingsChanged"
     public static let maxItemCharacters = 4_000 // shortcut: truncates >4k char copies to protect 65MB extension ceiling, raise if rich document snippets needed
 
     private static let settingsKey = "shadowkey.settings.v1"
@@ -429,11 +433,13 @@ public final class ShadowKeyStore {
     public static let learnedLanguageKey = "shadowkey.learned.tr.v1"
 
     private let defaults: UserDefaults
+    private let isSharedAppGroupStore: Bool
     public private(set) var shortcutGeneration: Int = 0
 
     public static let shared = ShadowKeyStore()
 
     public init(defaults: UserDefaults? = nil) {
+        self.isSharedAppGroupStore = (defaults == nil)
         self.defaults = defaults ?? UserDefaults(suiteName: Self.appGroupID) ?? .standard
     }
 
@@ -448,6 +454,10 @@ public final class ShadowKeyStore {
     public func saveSettings(_ settings: ShadowKeySettings) {
         guard let data = try? JSONEncoder().encode(settings) else { return }
         defaults.set(data, forKey: Self.settingsKey)
+        if isSharedAppGroupStore {
+            let name = CFNotificationName(Self.settingsChangedDarwinNotification as CFString)
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
+        }
     }
 
     public func loadClips() -> [ClipItem] {

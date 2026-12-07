@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreFoundation
 import UniformTypeIdentifiers
 
 struct NumBoardBackupDocument: FileDocument {
@@ -33,7 +34,11 @@ struct ShadowKeyApp: App {
 @MainActor
 final class AppViewModel: ObservableObject {
     @Published var settings: ShadowKeySettings {
-        didSet { store.saveSettings(settings) }
+        didSet {
+            if !isApplyingExternalSettings {
+                store.saveSettings(settings)
+            }
+        }
     }
     @Published var clips: [ClipItem] = []
     @Published var shortcuts: [TextShortcut] = []
@@ -42,15 +47,52 @@ final class AppViewModel: ObservableObject {
     @Published var toastMessage: String?
 
     private let store = ShadowKeyStore.shared
+    private var isApplyingExternalSettings = false
     private var toastTask: Task<Void, Never>?
 
     init() {
         self.settings = store.loadSettings()
         refresh()
+        registerDarwinSettingsObserver()
+    }
+
+    deinit {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        CFNotificationCenterRemoveEveryObserver(center, Unmanaged.passUnretained(self).toOpaque())
+    }
+
+    private func registerDarwinSettingsObserver() {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        let name = CFNotificationName(ShadowKeyStore.settingsChangedDarwinNotification as CFString)
+        CFNotificationCenterAddObserver(
+            center,
+            observer,
+            { _, observerPtr, _, _, _ in
+                guard let observerPtr else { return }
+                let vm = Unmanaged<AppViewModel>.fromOpaque(observerPtr).takeUnretainedValue()
+                Task { @MainActor [weak vm] in
+                    vm?.syncExternalSettingsIfNeeded()
+                }
+            },
+            name.rawValue,
+            nil,
+            .deliverImmediately
+        )
+    }
+
+    private func syncExternalSettingsIfNeeded() {
+        let latest = store.loadSettings()
+        guard latest != settings else { return }
+        isApplyingExternalSettings = true
+        settings = latest
+        isApplyingExternalSettings = false
     }
 
     func refresh() {
+        isApplyingExternalSettings = true
         settings = store.loadSettings()
+        isApplyingExternalSettings = false
         clips = store.loadClips()
         shortcuts = store.loadShortcuts()
         checkKeyboardStatus()
@@ -187,7 +229,7 @@ final class AppViewModel: ObservableObject {
     }
 }
 
-// MARK: - Root 4-Tab Navigation
+// MARK: - Root 5-Tab Navigation (Klavyem, Kabin, Panom, Kısayollar, Ayarlar)
 
 struct RootTabView: View {
     @StateObject private var vm = AppViewModel()
@@ -204,24 +246,31 @@ struct RootTabView: View {
                 HomeKeyboardTab(
                     vm: vm,
                     onOpenGuide: { showingFullGuide = true },
-                    onOpenSetupDetails: { onboardingInitialStep = .setup }
+                    onOpenSetupDetails: { onboardingInitialStep = .setup },
+                    onOpenBooth: { selectedTab = 1 }
                 )
                 .tabItem {
                     Label("Klavyem", systemImage: "keyboard.fill")
                 }
                 .tag(0)
 
+                KeyboardBoothTab(vm: vm, onOpenGuide: { showingFullGuide = true })
+                    .tabItem {
+                        Label("Kabin", systemImage: "slider.horizontal.below.rectangle")
+                    }
+                    .tag(1)
+
                 ClipboardManagerTab(vm: vm, onOpenGuide: { showingFullGuide = true })
                     .tabItem {
                         Label("Panom", systemImage: "doc.on.clipboard.fill")
                     }
-                    .tag(1)
+                    .tag(2)
 
                 ShortcutsManagerTab(vm: vm, onOpenGuide: { showingFullGuide = true })
                     .tabItem {
                         Label("Kısayollar", systemImage: "text.badge.plus")
                     }
-                    .tag(2)
+                    .tag(3)
 
                 TypingPreferencesTab(
                     vm: vm,
@@ -231,7 +280,7 @@ struct RootTabView: View {
                 .tabItem {
                     Label("Ayarlar", systemImage: "gearshape.fill")
                 }
-                .tag(3)
+                .tag(4)
             }
 
             if let toast = vm.toastMessage {
@@ -290,15 +339,13 @@ struct RootTabView: View {
     }
 }
 
-// MARK: - Tab 1: Klavyem (Durum, Canlı Test, Görsel Tema & Boyut)
+// MARK: - Tab 1: Klavyem (Durum, Görsel Tema & Boyut)
 
 struct HomeKeyboardTab: View {
     @ObservedObject var vm: AppViewModel
     let onOpenGuide: () -> Void
     let onOpenSetupDetails: () -> Void
-
-    @FocusState private var isTestFocused: Bool
-    @State private var testText = ""
+    let onOpenBooth: () -> Void
 
     private let themeColumns = [
         GridItem(.flexible(), spacing: 12),
@@ -309,7 +356,7 @@ struct HomeKeyboardTab: View {
         NavigationStack {
             List {
                 statusSection
-                liveTrySection
+                boothShortcutSection
                 visualThemeSection
                 sizeAndHandSection
             }
@@ -319,18 +366,6 @@ struct HomeKeyboardTab: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     HelpToolbarButton(action: onOpenGuide)
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    if !testText.isEmpty {
-                        Button("Temizle") {
-                            testText = ""
-                        }
-                    }
-                    Spacer()
-                    Button("Klavyeyi Kapat") {
-                        isTestFocused = false
-                    }
-                    .fontWeight(.semibold)
                 }
             }
         }
@@ -427,47 +462,27 @@ struct HomeKeyboardTab: View {
         }
     }
 
-    private var liveTrySection: some View {
+    private var boothShortcutSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "bubble.left.and.text.bubble.right.fill")
-                        .font(.title3)
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.top, 2)
-
-                    TextField("Buraya dokunup yazmayı hemen deneyin…", text: $testText, axis: .vertical)
-                        .focused($isTestFocused)
-                        .lineLimit(2...5)
-                        .font(.body)
-
-                    if !testText.isEmpty {
-                        Button {
-                            testText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.title3)
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
+            Button(action: onOpenBooth) {
+                HStack(spacing: 14) {
+                    AppleIconBadge(symbol: "slider.horizontal.below.rectangle", color: .indigo)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Canlı Deneme Kabinini Aç")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text("Klavye açıkken milimetrik boyutu, tek el modunu ve hızınızı canlı test edin")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
                 }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 6)
-        } header: {
-            HStack {
-                Text("Hemen Deneyin")
-                Spacer()
-                if isTestFocused {
-                    Button("Bitti") {
-                        isTestFocused = false
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .textCase(nil)
-                }
-            }
-        } footer: {
-            Text("Yaptığınız görünüm ve yazım değişikliklerini bu kutuda anında test edebilirsiniz.")
+            .buttonStyle(.plain)
         }
     }
 
@@ -481,7 +496,6 @@ struct HomeKeyboardTab: View {
                     ) {
                         vm.playSelectionTap()
                         vm.settings.theme = spec.theme
-                        refreshOpenTestKeyboardIfNeeded()
                     }
                 }
             }
@@ -501,7 +515,7 @@ struct HomeKeyboardTab: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Klavye Boyutu")
                             .font(.body.weight(.medium))
-                        Text("Daha rahat basmak için Büyük seçeneğini kullanın")
+                        Text("Daha rahat basmak için Büyük seçeneğini veya Kabin'deki ince ayarı kullanın")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -511,17 +525,17 @@ struct HomeKeyboardTab: View {
                     ChoicePillButton(title: "Küçük", icon: nil, isSelected: vm.settings.heightPreset == .compact) {
                         vm.playSelectionTap()
                         vm.settings.heightPreset = .compact
-                        refreshOpenTestKeyboardIfNeeded()
+                        vm.settings.heightOffset = 0
                     }
                     ChoicePillButton(title: "Normal", icon: nil, isSelected: vm.settings.heightPreset == .standard) {
                         vm.playSelectionTap()
                         vm.settings.heightPreset = .standard
-                        refreshOpenTestKeyboardIfNeeded()
+                        vm.settings.heightOffset = 0
                     }
                     ChoicePillButton(title: "Büyük", icon: nil, isSelected: vm.settings.heightPreset == .tall) {
                         vm.playSelectionTap()
                         vm.settings.heightPreset = .tall
-                        refreshOpenTestKeyboardIfNeeded()
+                        vm.settings.heightOffset = 0
                     }
                 }
             }
@@ -543,30 +557,360 @@ struct HomeKeyboardTab: View {
                     ChoicePillButton(title: "Sol El", icon: "chevron.left", isSelected: vm.settings.oneHandedMode == .left) {
                         vm.playSelectionTap()
                         vm.settings.oneHandedMode = .left
-                        refreshOpenTestKeyboardIfNeeded()
                     }
                     ChoicePillButton(title: "Tam Ekran", icon: nil, isSelected: vm.settings.oneHandedMode == .off) {
                         vm.playSelectionTap()
                         vm.settings.oneHandedMode = .off
-                        refreshOpenTestKeyboardIfNeeded()
                     }
                     ChoicePillButton(title: "Sağ El", icon: "chevron.right", isSelected: vm.settings.oneHandedMode == .right) {
                         vm.playSelectionTap()
                         vm.settings.oneHandedMode = .right
-                        refreshOpenTestKeyboardIfNeeded()
                     }
                 }
             }
             .padding(.vertical, 6)
         }
     }
+}
 
-    private func refreshOpenTestKeyboardIfNeeded() {
-        guard isTestFocused else { return }
-        isTestFocused = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-            isTestFocused = true
+// MARK: - Tab 2: Kabin (Canlı Boyutlandırma, Tek El, Alan Türü & Yazım Hızı Stüdyosu)
+
+struct KeyboardBoothTab: View {
+    @ObservedObject var vm: AppViewModel
+    let onOpenGuide: () -> Void
+
+    enum BoothInputMode: String, CaseIterable, Identifiable {
+        case prose = "Yazı"
+        case number = "Rakam"
+        case email = "E-posta"
+        case password = "Şifre"
+
+        var id: String { rawValue }
+
+        var icon: String {
+            switch self {
+            case .prose: return "text.cursor"
+            case .number: return "number"
+            case .email: return "at"
+            case .password: return "lock.fill"
+            }
         }
+
+        var prompt: String {
+            switch self {
+            case .prose: return "Yazın, kaydırın, 1.000+2.000= veya /saat deneyin…"
+            case .number: return "3×4 Rakam Tuş Takımını test edin…"
+            case .email: return "@ ve .com kısayol tuşlarını test edin…"
+            case .password: return "Şifre korumalı alanı test edin…"
+            }
+        }
+    }
+
+    @FocusState private var focusedMode: BoothInputMode?
+    @State private var selectedMode: BoothInputMode = .prose
+    @State private var boothText = ""
+    @State private var typingStartTime: Date?
+    @State private var liveWPM: Int = 0
+
+    private var offsetSummaryText: String {
+        let rounded = Int(vm.settings.heightOffset.rounded())
+        if rounded == 0 { return "Standart" }
+        return rounded > 0 ? "+\(rounded) pt" : "\(rounded) pt"
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 12) {
+                    inputStageCard
+                    liveHeightCard
+                    liveOneHandAndAppearanceCard
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 18)
+            }
+            .scrollDismissesKeyboard(.never)
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Canlı Kabin")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if liveWPM > 0 {
+                        Label("\(liveWPM) DKS", systemImage: "bolt.fill")
+                            .font(.caption.monospacedDigit().weight(.bold))
+                            .foregroundStyle(.orange)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 12) {
+                        Button(focusedMode != nil ? "Gizle" : "Klavyeyi Aç") {
+                            if focusedMode != nil {
+                                focusedMode = nil
+                            } else {
+                                focusedMode = selectedMode
+                            }
+                        }
+                        .font(.subheadline.weight(.semibold))
+
+                        HelpToolbarButton(action: onOpenGuide)
+                    }
+                }
+            }
+            .onAppear {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                    if focusedMode == nil {
+                        focusedMode = selectedMode
+                    }
+                }
+            }
+            .onChange(of: boothText) { _, newValue in
+                updateWPM(for: newValue)
+            }
+        }
+    }
+
+    private var inputStageCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(BoothInputMode.allCases) { mode in
+                        let active = (selectedMode == mode)
+                        Button {
+                            vm.playSelectionTap()
+                            selectedMode = mode
+                            boothText = ""
+                            typingStartTime = nil
+                            liveWPM = 0
+                            focusedMode = mode
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: mode.icon)
+                                    .font(.caption2.weight(.bold))
+                                Text(mode.rawValue)
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .foregroundStyle(active ? .white : .primary)
+                            .background(active ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            HStack(alignment: .top, spacing: 8) {
+                Group {
+                    switch selectedMode {
+                    case .prose:
+                        TextField(selectedMode.prompt, text: $boothText, axis: .vertical)
+                            .focused($focusedMode, equals: .prose)
+                            .lineLimit(2...3)
+                    case .number:
+                        TextField(selectedMode.prompt, text: $boothText)
+                            .keyboardType(.decimalPad)
+                            .focused($focusedMode, equals: .number)
+                    case .email:
+                        TextField(selectedMode.prompt, text: $boothText)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focusedMode, equals: .email)
+                    case .password:
+                        SecureField(selectedMode.prompt, text: $boothText)
+                            .focused($focusedMode, equals: .password)
+                    }
+                }
+                .font(.body)
+
+                if !boothText.isEmpty {
+                    Button {
+                        boothText = ""
+                        typingStartTime = nil
+                        liveWPM = 0
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(10)
+            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var liveHeightCard: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label("Canlı Klavye Boyutu", systemImage: "arrow.up.and.down.square.fill")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(offsetSummaryText)
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(.secondary)
+                if Int(vm.settings.heightOffset.rounded()) != 0 {
+                    Button("Sıfırla") {
+                        vm.playSelectionTap()
+                        vm.settings.heightOffset = 0
+                    }
+                    .font(.caption.weight(.semibold))
+                }
+            }
+
+            HStack(spacing: 8) {
+                ChoicePillButton(title: "Küçük", icon: nil, isSelected: vm.settings.heightPreset == .compact && Int(vm.settings.heightOffset.rounded()) == 0) {
+                    vm.playSelectionTap()
+                    vm.settings.heightPreset = .compact
+                    vm.settings.heightOffset = 0
+                }
+                ChoicePillButton(title: "Normal", icon: nil, isSelected: vm.settings.heightPreset == .standard && Int(vm.settings.heightOffset.rounded()) == 0) {
+                    vm.playSelectionTap()
+                    vm.settings.heightPreset = .standard
+                    vm.settings.heightOffset = 0
+                }
+                ChoicePillButton(title: "Büyük", icon: nil, isSelected: vm.settings.heightPreset == .tall && Int(vm.settings.heightOffset.rounded()) == 0) {
+                    vm.playSelectionTap()
+                    vm.settings.heightPreset = .tall
+                    vm.settings.heightOffset = 0
+                }
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "minus")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                Slider(value: $vm.settings.heightOffset, in: -24...30, step: 2)
+                Image(systemName: "plus")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var liveOneHandAndAppearanceCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ChoicePillButton(title: "Sol El", icon: "chevron.left", isSelected: vm.settings.oneHandedMode == .left) {
+                    vm.playSelectionTap()
+                    vm.settings.oneHandedMode = .left
+                }
+                ChoicePillButton(title: "Tam Ekran", icon: nil, isSelected: vm.settings.oneHandedMode == .off) {
+                    vm.playSelectionTap()
+                    vm.settings.oneHandedMode = .off
+                }
+                ChoicePillButton(title: "Sağ El", icon: "chevron.right", isSelected: vm.settings.oneHandedMode == .right) {
+                    vm.playSelectionTap()
+                    vm.settings.oneHandedMode = .right
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(ThemeCardSpec.all) { spec in
+                        let selected = (vm.settings.theme == spec.theme)
+                        Button {
+                            vm.playSelectionTap()
+                            vm.settings.theme = spec.theme
+                        } label: {
+                            Text(spec.shortTitle)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .foregroundStyle(selected ? .white : .primary)
+                                .background(selected ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    boothQuickToggle(
+                        title: "1–0 Rakam Satırı",
+                        icon: "number.square.fill",
+                        isOn: vm.settings.showNumberRow
+                    ) {
+                        vm.playSelectionTap()
+                        vm.settings.showNumberRow.toggle()
+                    }
+
+                    boothQuickToggle(
+                        title: "Sembol İpuçları",
+                        icon: "character.textbox",
+                        isOn: vm.settings.showSymbolHints
+                    ) {
+                        vm.playSelectionTap()
+                        vm.settings.showSymbolHints.toggle()
+                    }
+
+                    Button {
+                        let all = HapticLevel.allCases
+                        let nextIdx = ((all.firstIndex(of: vm.settings.haptic) ?? 0) + 1) % all.count
+                        let next = all[nextIdx]
+                        vm.settings.haptic = next
+                        vm.playHapticSample(next)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "iphone.radiowaves.left.and.right")
+                            Text("Titreşim: \(vm.settings.haptic.friendlyTitle)")
+                                .lineLimit(1)
+                        }
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.orange.opacity(0.15), in: Capsule())
+                        .foregroundStyle(.orange)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func boothQuickToggle(title: String, icon: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                Text(title)
+                    .lineLimit(1)
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .foregroundStyle(isOn ? .white : .primary)
+            .background(isOn ? Color.indigo : Color(.tertiarySystemFill), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func updateWPM(for text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            typingStartTime = nil
+            liveWPM = 0
+            return
+        }
+        let now = Date()
+        if typingStartTime == nil {
+            typingStartTime = now
+            return
+        }
+        guard let start = typingStartTime else { return }
+        let elapsedMin = now.timeIntervalSince(start) / 60.0
+        guard elapsedMin >= 0.03, trimmed.count >= 5 else { return }
+        // Standard 5-char word equivalent for smooth Turkish WPM measurement
+        let estimatedWords = Double(trimmed.count) / 5.0
+        liveWPM = min(260, max(1, Int((estimatedWords / elapsedMin).rounded())))
     }
 }
 
@@ -952,55 +1296,16 @@ struct TypingPreferencesTab: View {
     @State private var exportDocument: NumBoardBackupDocument?
     @State private var showingBackupExporter = false
     @State private var showingBackupImporter = false
-    @FocusState private var isSettingsTestFocused: Bool
-    @State private var settingsTestText = ""
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.20"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "19"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.21"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "20"
         return "v\(ver) (Build \(build))"
     }
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "keyboard.badge.eye.fill")
-                            .font(.body)
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.top, 3)
-
-                        TextField("Ayarları burada canlı deneyin (/saat, 1.000+2.000=, 0→₺)…", text: $settingsTestText, axis: .vertical)
-                            .focused($isSettingsTestFocused)
-                            .lineLimit(1...3)
-                            .font(.subheadline)
-
-                        if !settingsTestText.isEmpty {
-                            Button {
-                                settingsTestText = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 3)
-                } header: {
-                    HStack {
-                        Text("Canlı Deneme Kutusu")
-                        Spacer()
-                        if isSettingsTestFocused {
-                            Button("Bitti") {
-                                isSettingsTestFocused = false
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .textCase(nil)
-                        }
-                    }
-                }
-
                 Section("Ses ve Titreşim") {
                     HStack(spacing: 13) {
                         AppleIconBadge(symbol: "iphone.radiowaves.left.and.right", color: .orange)
@@ -2693,6 +2998,17 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.21",
+            build: "Build 20",
+            title: "Canlı Deneme Kabini, Anlık Boyutlandırma & İmleç Kaydırma Düzeltmesi",
+            highlights: [
+                "Klavyem ve Ayarlar içindeki test çubukları kaldırılarak alt menüye bağımsız 'Kabin' sekmesi eklendi.",
+                "Kabin içinde klavye açık kalırken milimetrik yükseklik sürgüsü (-24…+30 pt), tek el yaslama, renk teması, rakam satırı, alan türü (Yazı / Rakam / E-posta / Şifre) ve canlı DKS hız ölçer eklendi.",
+                "Boşluk tuşuyla kelimeler arasında imleç kaydırıp bırakınca araya istenmeyen boşluk veya düzeltme ekleyen dokunma yarış hatası tamamen giderildi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.20",
             build: "Build 19",
             title: "Klavye Kapatma Tuşu, Balon Sınır Düzeltmesi & Bilgi Kutusu Cilası",
@@ -2701,7 +3017,7 @@ private struct AppReleaseNote: Identifiable {
                 "Üst rakam satırındaki (1–0) tuşlara basılı tutulduğunda açılan sembol balonunun üst kenar ve köşelerden kesilmesi giderildi; '↺ Geri Getir' simgesi netleştirildi.",
                 "Kurulum bilgi kutusundaki başlık taşması, rozetlerin satır bölmesi ve içiçe çerçeve görünümü tamamen düzeltildi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.19",
@@ -2790,17 +3106,6 @@ private struct AppReleaseNote: Identifiable {
                 "Yerleşik Türkçe kelime haznesi 50.000 kelimeden 277.077 kelimeye (resmi TDK sözlüğü + konuşma frekansı sıralı çekimli kelimeler + 81 il) çıkarıldı; bellek eşleme (mmap) sayesinde ek RAM yükü sıfıra yakın tutuldu.",
                 "Sonraki kelime tahmini için 140'tan fazla günlük konuşma ikili kelime (bigram) bağlamı ve yeni WhatsApp kısaltmaları eklendi.",
                 "Kişisel öğrenme hafızası kapasitesi 5.000 kelimeden 15.000 kelimeye ve 8.000 ikili cümle bağlamına yükseltildi."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.11",
-            build: "Build 10",
-            title: "Görünmez Dinamik Tuş Büyütme (iPhone Hitbox Motoru)",
-            highlights: [
-                "Yazdığınız harflere göre sıradaki en olası Türkçe harfin görünmez dokunma alanını büyüten uzamsal-sözlük motoru eklendi.",
-                "Parmağınız komşu tuşun kenarına kaysa bile (ör. 'akş' sonrası S yerine A, 'geliyor' sonrası I yerine U) doğru harfi yakalar; tuşun tam ortasına yapılan net basışlara müdahale etmez.",
-                "Ayarlar → Akıllı Yazım Yardımcıları altına 'Akıllı Tuş Hedefleme' anahtarı eklendi."
             ],
             isCurrent: false
         )

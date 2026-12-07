@@ -28,6 +28,11 @@ final class ShadowKeyStoreTests: XCTestCase {
         let defaultSettings = ShadowKeySettings()
         XCTAssertTrue(defaultSettings.longPressSymbols)
         XCTAssertFalse(defaultSettings.showSymbolHints)
+        XCTAssertEqual(defaultSettings.heightOffset, 0)
+
+        let legacyJSON = Data("{\"theme\":\"pureOLED\",\"heightPreset\":\"standard\"}".utf8)
+        let decodedLegacy = try? JSONDecoder().decode(ShadowKeySettings.self, from: legacyJSON)
+        XCTAssertEqual(decodedLegacy?.heightOffset, 0)
 
         // 1 space + punctuation -> snaps onto end of word ("gidelim mi? ")
         let snapQ = ShadowKeyText.smartInsert("?", before: "yemeğe gidelim mi ")

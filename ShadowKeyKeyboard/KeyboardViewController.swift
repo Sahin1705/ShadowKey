@@ -245,6 +245,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private var spaceTouchDownTime: TimeInterval = 0
 
     private var isTrackpadMode = false
+    private var didScrubTrackpadInCurrentTouch = false
     private var trackpadAccumulatedX: CGFloat = 0
     private var currentKeyPitch: CGFloat = 33.0
 
@@ -294,6 +295,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         stopDeleteTimer()
         stopLongPressTimer()
         stopClipboardWatchTimer()
+        unregisterSettingsDarwinObserver()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -333,6 +335,52 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             name: UIPasteboard.changedNotification,
             object: nil
         )
+        registerSettingsDarwinObserver()
+    }
+
+    private func registerSettingsDarwinObserver() {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        let name = CFNotificationName(ShadowKeyStore.settingsChangedDarwinNotification as CFString)
+        CFNotificationCenterAddObserver(
+            center,
+            observer,
+            { _, observerPtr, _, _, _ in
+                guard let observerPtr else { return }
+                let vc = Unmanaged<KeyboardViewController>.fromOpaque(observerPtr).takeUnretainedValue()
+                DispatchQueue.main.async { [weak vc] in
+                    vc?.applyLiveSettingsFromStore()
+                }
+            },
+            name.rawValue,
+            nil,
+            .deliverImmediately
+        )
+    }
+
+    private func unregisterSettingsDarwinObserver() {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        CFNotificationCenterRemoveEveryObserver(center, observer)
+    }
+
+    private func applyLiveSettingsFromStore() {
+        let updated = store.loadSettings()
+        guard updated != settings else { return }
+        let prevHeight = desiredTotalHeight()
+        settings = updated
+        palette = Palette.make(for: settings.theme, systemDark: isSystemDarkAppearance)
+        prepareHaptics()
+        let nextHeight = desiredTotalHeight()
+        if abs(nextHeight - prevHeight) > 0.5 {
+            updateDesiredHeight()
+        }
+        refreshAllKeysAndTheme()
+        if isShowingClipboard {
+            clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: palette.isLight)
+        }
+        view.layoutIfNeeded()
+        inputView?.superview?.layoutIfNeeded()
     }
 
     public override func viewWillAppear(_ animated: Bool) {
@@ -631,6 +679,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         var baseH = isLandscape
             ? settings.heightPreset.landscapeKeyAreaHeight
             : settings.heightPreset.portraitKeyAreaHeight
+        baseH += isLandscape ? CGFloat(settings.heightOffset) * 0.65 : CGFloat(settings.heightOffset)
         // Keep comfortable proportions on short-screen devices (iPhone SE 667pt & iPad compatibility mode 480pt)
         let maxScreenDim = max(screenBounds.width, screenBounds.height)
         if !isLandscape && maxScreenDim <= 700 {
@@ -638,7 +687,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         let showNumRow = (page == .numberPad) ? false : (settings.showNumberRow || page != .letters)
         let deduction: CGFloat = (page == .numberPad) ? (isLandscape ? 14 : 22) : (showNumRow ? 0 : (isLandscape ? 26 : 38))
-        return max(142, baseH - deduction)
+        return max(136, min(308, baseH - deduction))
     }
 
     private func desiredTotalHeight(forWidth explicitWidth: CGFloat? = nil) -> CGFloat {
@@ -649,6 +698,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         let targetH = desiredTotalHeight(forWidth: explicitWidth)
         canvasHeightConstraint?.constant = targetH
         preferredContentSize = CGSize(width: 0, height: targetH)
+        inputView?.invalidateIntrinsicContentSize()
         view.setNeedsUpdateConstraints()
         view.setNeedsLayout()
     }
@@ -659,7 +709,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         let hostH = view.bounds.height > 0 ? view.bounds.height : canvasView.bounds.height
         guard w > 40, hostH > 40 else { return }
 
-        let effectiveH = min(hostH, 320)
+        let effectiveH = min(hostH, 355)
         let isLandscape = w > 500
         let barH = activeTopBarHeight(forWidth: w)
 
@@ -2359,6 +2409,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         spaceButton.setPressed(true)
         spaceTouchDownTime = ProcessInfo.processInfo.systemUptime
         isTrackpadMode = false
+        didScrubTrackpadInCurrentTouch = false
         trackpadAccumulatedX = 0
         triggerHaptic()
         playClickIfEnabled()
@@ -2367,7 +2418,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     @objc private func handleSpaceUpInside() {
         pendingSwipeAlternates = nil
         spaceButton.setPressed(false)
-        guard !isTrackpadMode else {
+        guard !isTrackpadMode && !didScrubTrackpadInCurrentTouch else {
+            didScrubTrackpadInCurrentTouch = false
+            isTrackpadMode = false
             exitTrackpadVisuals()
             return
         }
@@ -2453,7 +2506,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     @objc private func handleSpaceUpOutside(_ sender: KeyControl, forEvent event: UIEvent?) {
         spaceButton.setPressed(false)
-        guard !isTrackpadMode else {
+        guard !isTrackpadMode && !didScrubTrackpadInCurrentTouch else {
+            didScrubTrackpadInCurrentTouch = false
+            isTrackpadMode = false
             exitTrackpadVisuals()
             return
         }
@@ -2467,7 +2522,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     @objc private func handleSpaceCancel() {
         spaceButton.setPressed(false)
+        didScrubTrackpadInCurrentTouch = false
         if isTrackpadMode {
+            isTrackpadMode = false
             exitTrackpadVisuals()
         }
     }
@@ -2481,6 +2538,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             // Require >=180ms hold before Spacebar turns into Cursor Trackpad so fast "bu akşam" space slaps NEVER drop!
             if !isTrackpadMode && heldDuration >= 0.18 && abs(translation.x) > 14.0 {
                 isTrackpadMode = true
+                didScrubTrackpadInCurrentTouch = true
                 trackpadAccumulatedX = translation.x
                 enterTrackpadVisuals()
                 selectionFeedback.prepare()
