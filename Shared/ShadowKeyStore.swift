@@ -366,6 +366,7 @@ public final class ShadowKeyStore {
     private static let settingsKey = "shadowkey.settings.v1"
     private static let clipsKey = "shadowkey.clips.v1"
     private static let shortcutsKey = "shadowkey.shortcuts.v1"
+    private static let recentEmojisKey = "shadowkey.recentEmojis.v1"
     private static let consumedOTPKey = "shadowkey.otp.consumed"
     private static let changeCountKey = "shadowkey.pasteboard.changeCount"
     public static let learnedLanguageKey = "shadowkey.learned.tr.v1"
@@ -542,6 +543,148 @@ public final class ShadowKeyStore {
         if let latest = loadClips().first(where: { $0.extractedOTP == otp }) {
             defaults.set("\(latest.id.uuidString):\(otp)", forKey: Self.consumedOTPKey)
         }
+    }
+
+    // MARK: - Recent Emojis
+
+    public static let defaultRecentEmojis: [String] = [
+        "❤️", "😂", "👍", "🙏", "😊", "🔥", "🎉", "🧿",
+        "😘", "👏", "✨", "🥰", "😅", "🤔", "😢", "✅",
+        "🇹🇷", "☕", "🌹", "🎂", "💪", "📍", "💸", "👀"
+    ]
+
+    public func loadRecentEmojis() -> [String] {
+        guard let saved = defaults.stringArray(forKey: Self.recentEmojisKey), !saved.isEmpty else {
+            return Self.defaultRecentEmojis
+        }
+        return saved
+    }
+
+    public func recordRecentEmoji(_ emoji: String) {
+        let clean = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        var list = loadRecentEmojis()
+        list.removeAll { $0 == clean }
+        list.insert(clean, at: 0)
+        if list.count > 24 {
+            list = Array(list.prefix(24))
+        }
+        defaults.set(list, forKey: Self.recentEmojisKey)
+    }
+
+    // MARK: - Full Offline Backup Export & Non-Destructive Restore
+
+    public struct BackupPayload: Codable {
+        public var formatVersion: Int = 1
+        public var exportedAt: Date
+        public var settings: ShadowKeySettings
+        public var clips: [ClipItem]
+        public var shortcuts: [TextShortcut]
+        public var recentEmojis: [String]?
+        public var learnedLanguageBase64: String?
+    }
+
+    public enum BackupError: LocalizedError {
+        case invalidFormat
+
+        public var errorDescription: String? {
+            switch self {
+            case .invalidFormat:
+                return "Seçilen dosya geçerli bir NumBoard yedek dosyası değil."
+            }
+        }
+    }
+
+    public func exportBackupData() throws -> Data {
+        let payload = BackupPayload(
+            formatVersion: 1,
+            exportedAt: Date(),
+            settings: loadSettings(),
+            clips: loadClips(),
+            shortcuts: loadShortcuts(),
+            recentEmojis: loadRecentEmojis(),
+            learnedLanguageBase64: loadLearnedData()?.base64EncodedString()
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(payload)
+    }
+
+    @discardableResult
+    public func importBackupData(_ data: Data) throws -> (clipsCount: Int, shortcutsCount: Int, learnedWordsCount: Int) {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let payload = try? decoder.decode(BackupPayload.self, from: data),
+              payload.formatVersion >= 1 else {
+            throw BackupError.invalidFormat
+        }
+
+        saveSettings(payload.settings)
+
+        // Non-destructive merge of clips (keep existing items + imported items deduplicated by text)
+        var mergedClips = loadClips()
+        for incoming in payload.clips {
+            let trimmed = incoming.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let bounded = trimmed.count > Self.maxItemCharacters ? String(trimmed.prefix(Self.maxItemCharacters)) : trimmed
+            if let idx = mergedClips.firstIndex(where: { $0.text == bounded }) {
+                mergedClips[idx].isPinned = mergedClips[idx].isPinned || incoming.isPinned
+                if mergedClips[idx].title == nil, let t = incoming.title, !t.isEmpty {
+                    mergedClips[idx].title = t
+                }
+            } else {
+                mergedClips.append(ClipItem(id: incoming.id, text: bounded, title: incoming.title, isPinned: incoming.isPinned, createdAt: incoming.createdAt))
+            }
+        }
+        mergedClips = enforceHistoryLimit(mergedClips, maxUnpinned: max(10, payload.settings.maxHistoryCount))
+        saveClips(mergedClips)
+
+        // Non-destructive merge of shortcuts (incoming updates matching trigger or inserts)
+        var mergedShortcuts = loadShortcuts()
+        for sc in payload.shortcuts {
+            let trig = sc.trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+            let exp = sc.expansion.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trig.isEmpty, !exp.isEmpty else { continue }
+            if let idx = mergedShortcuts.firstIndex(where: { ShadowKeyText.lower($0.trigger) == ShadowKeyText.lower(trig) }) {
+                mergedShortcuts[idx].trigger = trig
+                mergedShortcuts[idx].expansion = exp
+            } else {
+                mergedShortcuts.append(TextShortcut(id: sc.id, trigger: trig, expansion: exp))
+            }
+        }
+        saveShortcuts(mergedShortcuts)
+
+        if let emojis = payload.recentEmojis, !emojis.isEmpty {
+            defaults.set(Array(emojis.prefix(24)), forKey: Self.recentEmojisKey)
+        }
+
+        // Merge personal learned unigrams & bigrams without losing local words
+        var learnedTotal = 0
+        if let b64 = payload.learnedLanguageBase64,
+           let rawLearned = Data(base64Encoded: b64),
+           let incomingMem = try? JSONDecoder().decode(LearnedMemory.self, from: rawLearned) {
+            var currentMem = (loadLearnedData().flatMap { try? JSONDecoder().decode(LearnedMemory.self, from: $0) }) ?? LearnedMemory()
+            for (word, count) in incomingMem.unigrams where count > 0 {
+                currentMem.unigrams[word] = max(currentMem.unigrams[word] ?? 0, count)
+            }
+            for (ctx, followers) in incomingMem.bigrams {
+                var dest = currentMem.bigrams[ctx] ?? [:]
+                for (w, c) in followers where c > 0 {
+                    dest[w] = max(dest[w] ?? 0, c)
+                }
+                currentMem.bigrams[ctx] = dest
+            }
+            learnedTotal = currentMem.unigrams.count
+            if let encodedMem = try? JSONEncoder().encode(currentMem) {
+                saveLearnedData(encodedMem)
+            }
+        } else if let existingRaw = loadLearnedData(),
+                  let existingMem = try? JSONDecoder().decode(LearnedMemory.self, from: existingRaw) {
+            learnedTotal = existingMem.unigrams.count
+        }
+
+        return (mergedClips.count, mergedShortcuts.count, learnedTotal)
     }
 
     private func enforceHistoryLimit(_ items: [ClipItem], maxUnpinned: Int) -> [ClipItem] {

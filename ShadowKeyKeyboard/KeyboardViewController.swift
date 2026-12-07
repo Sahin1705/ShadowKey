@@ -7,6 +7,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         case letters
         case symbols1
         case symbols2
+        case numberPad
     }
 
     private enum ShiftMode {
@@ -146,12 +147,22 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private var page: Page = .letters
     private var shiftMode: ShiftMode = .shifted
     private var isShowingClipboard = false
+    private var isShowingEmoji = false
+    private var lastObservedKeyboardType: UIKeyboardType?
+    private var userManuallyExitedNumberPad = false
     private var activeSlots: [PredictionSlot] = []
     private var middlePredictionSlot: PredictionSlot?
     private var rightPredictionSlot: PredictionSlot?
     private var pendingSwipeAlternates: [PredictionSlot]?
     private var lastCommittedSwipeWord: String?
     private var lastCaseCycledText: String?
+
+    private struct AutoCorrectionUndoState {
+        let originalTyped: String
+        let insertedReplacement: String
+        let previousWord: String?
+    }
+    private var lastAutoCorrection: AutoCorrectionUndoState?
     private var lastSimulatedContext: (text: String, timestamp: TimeInterval)?
     private var isManualShiftActive = false
     private var didJustInsertDoubleSpacePeriod = false
@@ -164,17 +175,20 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private let canvasView = PassthroughTopView()
     private var canvasHeightConstraint: NSLayoutConstraint?
 
-    // 1:1 iOS 27 Top Predictive-Style 3-Column Bar (Slot 1 | Slot 2 | Pano)
+    // Top Bar: [ Pano | Emoji | Prediction 1 | Prediction 2 ]
     private let topBar = PassthroughTopView()
     private let slot1Control = TopSlotControl()
+    private let emojiTopButton = TopSlotControl()
     private let slot2Control = TopSlotControl()
     private let slot3PanoControl = TopSlotControl()
+    private let divider0 = UIView()
     private let divider1 = UIView()
     private let divider2 = UIView()
 
-    // Keyboard & Clipboard Containers
+    // Keyboard, Clipboard & Emoji Containers
     private let keyGridContainer = TouchForwardingGridView()
     private let clipboardPanel = ClipboardPanelView()
+    private let emojiPanel = EmojiPanelView()
 
     // Reusable Key Controls
     private var numberButtons: [KeyControl] = []
@@ -185,7 +199,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private let shiftOrSecondaryButton = KeyControl(kind: .special)
     private let deleteButton = KeyControl(kind: .special)
     private let modeButton = KeyControl(kind: .special)
-    private let secondBottomButton = KeyControl(kind: .special) // Exact slot of Emoji in Apple keyboard -> opens Pano / Globe
+    private let secondBottomButton = KeyControl(kind: .character) // Row 4 left contextual key (@ or /)
+    private let contextRightButton = KeyControl(kind: .character) // Row 4 right contextual key (.com or #)
     private let spaceButton = KeyControl(kind: .space)
     private let spaceCornerBadge = UILabel()
     private let returnButton = KeyControl(kind: .returnKey)
@@ -305,6 +320,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
                 if self.isShowingClipboard {
                     self.clipboardPanel.reload(hasFullAccess: self.hasFullAccess, background: self.palette.drawerBackground, isLight: self.palette.isLight)
                 }
+                if self.isShowingEmoji {
+                    self.emojiPanel.reload(background: self.palette.drawerBackground, isLight: self.palette.isLight)
+                }
             }
         }
 
@@ -323,6 +341,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         syncClipboardIfNeeded()
         predictor.reloadMemory()
         palette = Palette.make(for: settings.theme, systemDark: isSystemDarkAppearance)
+        lastObservedKeyboardType = nil
+        userManuallyExitedNumberPad = false
+        syncKeyboardTypeIfNeeded()
         updateDesiredHeight()
         updateAutoShiftState()
         refreshAllKeysAndTheme()
@@ -374,10 +395,15 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             pendingSwipeAlternates = nil
             lastCommittedSwipeWord = nil
         }
+        if let undo = lastAutoCorrection,
+           textDocumentProxy.documentContextBeforeInput?.hasSuffix(undo.insertedReplacement) != true {
+            lastAutoCorrection = nil
+        }
         if let cycled = lastCaseCycledText,
            textDocumentProxy.documentContextBeforeInput?.hasSuffix(cycled) != true {
             lastCaseCycledText = nil
         }
+        syncKeyboardTypeIfNeeded()
         updateAutoShiftState()
         updateReturnKeyAppearance()
         schedulePredictionsRefresh()
@@ -413,15 +439,18 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         ])
         canvasHeightConstraint = hc
 
-        // 3-Slot Predictive-Style Top Bar (matches "Ben | Tamam | Sen")
+        // Top Bar: [ Pano | Emoji | Prediction 1 | Prediction 2 ]
         slot1Control.addTarget(self, action: #selector(handleSlot1Tap), for: .touchUpInside)
+        emojiTopButton.addTarget(self, action: #selector(handleEmojiTopTap), for: .touchUpInside)
         slot2Control.addTarget(self, action: #selector(handleSlot2Tap), for: .touchUpInside)
         slot3PanoControl.addTarget(self, action: #selector(handleSlot3Tap), for: .touchUpInside)
 
         topBar.isMultipleTouchEnabled = true
         topBar.addSubview(slot1Control)
+        topBar.addSubview(emojiTopButton)
         topBar.addSubview(slot2Control)
         topBar.addSubview(slot3PanoControl)
+        topBar.addSubview(divider0)
         topBar.addSubview(divider1)
         topBar.addSubview(divider2)
         canvasView.addSubview(topBar)
@@ -473,11 +502,20 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         modeButton.addTarget(self, action: #selector(handleModeTouchCancel(_:)), for: .touchCancel)
         keyGridContainer.addSubview(modeButton)
 
-        secondBottomButton.setSymbol("doc.on.clipboard", pointSize: 18, weight: .medium)
+        secondBottomButton.font = .systemFont(ofSize: 16, weight: .regular)
         secondBottomButton.addTarget(self, action: #selector(handleControlPressDown(_:)), for: .touchDown)
         secondBottomButton.addTarget(self, action: #selector(handleControlPressUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
-        secondBottomButton.addTarget(self, action: #selector(toggleClipboardView), for: .touchUpInside)
+        secondBottomButton.addTarget(self, action: #selector(handleContextQuickKeyTap(_:)), for: .touchUpInside)
         keyGridContainer.addSubview(secondBottomButton)
+
+        contextRightButton.font = .systemFont(ofSize: 14.5, weight: .medium)
+        contextRightButton.addTarget(self, action: #selector(handleControlPressDown(_:)), for: .touchDown)
+        contextRightButton.addTarget(self, action: #selector(handleControlPressUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        contextRightButton.addTarget(self, action: #selector(handleContextQuickKeyTap(_:)), for: .touchUpInside)
+        let ctxRightLP = UILongPressGestureRecognizer(target: self, action: #selector(handleContextRightLongPress(_:)))
+        ctxRightLP.minimumPressDuration = 0.28
+        contextRightButton.addGestureRecognizer(ctxRightLP)
+        keyGridContainer.addSubview(contextRightButton)
 
         spaceButton.text = nil
         spaceButton.font = .systemFont(ofSize: 14, weight: .medium)
@@ -549,6 +587,29 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         canvasView.addSubview(clipboardPanel)
 
+        // Emoji Drawer
+        emojiPanel.isHidden = true
+        emojiPanel.onBackToKeyboard = { [weak self] in
+            self?.setEmojiVisible(false)
+        }
+        emojiPanel.onSelectEmoji = { [weak self] emoji in
+            guard let self else { return }
+            self.triggerHaptic()
+            self.playClickIfEnabled()
+            self.lastAutoCorrection = nil
+            self.didJustInsertDoubleSpacePeriod = false
+            let sim = (self.currentBeforeContext() ?? "") + emoji
+            self.textDocumentProxy.insertText(emoji)
+            self.recordSimulatedContext(sim)
+        }
+        emojiPanel.onDeleteBackward = { [weak self] in
+            guard let self else { return }
+            self.triggerHaptic()
+            self.playClickIfEnabled()
+            self.performSingleDelete(withHaptic: false)
+        }
+        canvasView.addSubview(emojiPanel)
+
         swipeTrailView.isUserInteractionEnabled = false
         keyGridContainer.addSubview(swipeTrailView)
 
@@ -585,8 +646,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         if !isLandscape && maxScreenDim <= 700 {
             baseH -= 14
         }
-        let showNumRow = settings.showNumberRow || page != .letters
-        let deduction: CGFloat = showNumRow ? 0 : (isLandscape ? 26 : 38)
+        let showNumRow = (page == .numberPad) ? false : (settings.showNumberRow || page != .letters)
+        let deduction: CGFloat = (page == .numberPad) ? (isLandscape ? 14 : 22) : (showNumRow ? 0 : (isLandscape ? 26 : 38))
         return max(142, baseH - deduction)
     }
 
@@ -630,24 +691,30 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
         topBar.frame = CGRect(x: activeX, y: 0, width: activeW, height: barH)
 
-        // Centered with top cushion so even during cold-start frame 0 text never touches the platter rim
+        // Centered with top cushion: [ Pano (iconW) | Emoji (iconW) | Prediction 1 | Prediction 2 ]
         let slotH: CGFloat = isLandscape ? 22.0 : 24.0
         let slotY: CGFloat = isLandscape ? 3.0 : 3.5
-        let slotW = activeW / 3.0
-        slot1Control.frame = CGRect(x: 0, y: slotY, width: slotW, height: slotH)
-        slot2Control.frame = CGRect(x: slotW, y: slotY, width: slotW, height: slotH)
-        slot3PanoControl.frame = CGRect(x: slotW * 2, y: slotY, width: slotW, height: slotH)
+        let iconW: CGFloat = activeW < 350 ? 38.0 : 42.0
+        let predAreaX = iconW * 2.0
+        let predSlotW = max(60.0, (activeW - predAreaX) / 2.0)
+
+        slot1Control.frame = CGRect(x: 0, y: slotY, width: iconW, height: slotH)
+        emojiTopButton.frame = CGRect(x: iconW, y: slotY, width: iconW, height: slotH)
+        slot2Control.frame = CGRect(x: predAreaX, y: slotY, width: predSlotW, height: slotH)
+        slot3PanoControl.frame = CGRect(x: predAreaX + predSlotW, y: slotY, width: predSlotW, height: slotH)
 
         let divH: CGFloat = isLandscape ? 16 : 18
         let divY = slotY + (slotH - divH) / 2
-        divider1.frame = CGRect(x: round(slotW), y: divY, width: 0.6, height: divH)
-        divider2.frame = CGRect(x: round(slotW * 2), y: divY, width: 0.6, height: divH)
+        divider0.frame = CGRect(x: round(iconW), y: divY, width: 0.6, height: divH)
+        divider1.frame = CGRect(x: round(predAreaX), y: divY, width: 0.6, height: divH)
+        divider2.frame = CGRect(x: round(predAreaX + predSlotW), y: divY, width: 0.6, height: divH)
 
         let contentH = max(112, effectiveH - barH)
         let contentFrame = CGRect(x: activeX, y: barH, width: activeW, height: contentH)
         keyGridContainer.frame = contentFrame
         swipeTrailView.frame = keyGridContainer.bounds
         clipboardPanel.frame = contentFrame
+        emojiPanel.frame = contentFrame
 
         oneHandSidebar.isHidden = !isPortraitOneHanded
         if isPortraitOneHanded {
@@ -691,6 +758,57 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         let topPad: CGFloat = isLandscape ? 2.5 : 4.0
         let bottomPad: CGFloat = 0.0 // Flush against inputView bottom edge to minimize gap above system Emoji/Mic bar
+
+        if page == .numberPad {
+            let npRowGap: CGFloat = isLandscape ? 6.0 : 8.0
+            let npColGap: CGFloat = isLandscape ? 8.0 : 7.0
+            let npRowH = max(28.0, floor((h - topPad - bottomPad - npRowGap * 3.0) / 4.0))
+            let actualRowGap = max(4.0, (h - topPad - bottomPad - npRowH * 4.0) / 3.0)
+            let rightColW = min(104.0, max(64.0, round((w - sideMargin * 2 - npColGap * 3.0) * 0.23)))
+            let digitW = (w - sideMargin * 2 - rightColW - npColGap * 3.0) / 3.0
+            currentKeyPitch = digitW + npColGap
+
+            // 1..9 in rows 0..2, cols 0..2
+            for idx in 0..<9 {
+                let r = idx / 3
+                let c = idx % 3
+                let x = sideMargin + CGFloat(c) * (digitW + npColGap)
+                let ry = topPad + CGFloat(r) * (npRowH + actualRowGap)
+                numberButtons[idx].isHidden = false
+                numberButtons[idx].frame = CGRect(x: x, y: ry, width: digitW, height: npRowH)
+            }
+            // Row 3: [ row1Buttons[0] (, / +) ] [ numberButtons[9] (0) ] [ row1Buttons[1] (. / #) ]
+            let r3Y = topPad + 3.0 * (npRowH + actualRowGap)
+            row1Buttons[0].isHidden = false
+            row1Buttons[0].frame = CGRect(x: sideMargin, y: r3Y, width: digitW, height: npRowH)
+            numberButtons[9].isHidden = false
+            numberButtons[9].frame = CGRect(x: sideMargin + digitW + npColGap, y: r3Y, width: digitW, height: npRowH)
+            row1Buttons[1].isHidden = false
+            row1Buttons[1].frame = CGRect(x: sideMargin + 2.0 * (digitW + npColGap), y: r3Y, width: digitW, height: npRowH)
+
+            for i in 2..<row1Buttons.count { row1Buttons[i].isHidden = true }
+            row2Buttons.forEach { $0.isHidden = true }
+            row3CharButtons.forEach { $0.isHidden = true }
+            shiftOrSecondaryButton.isHidden = true
+            secondBottomButton.isHidden = true
+            contextRightButton.isHidden = true
+
+            // Right Action Column: [ Delete ] [ Space ] [ ABC ] [ Return ]
+            let actionX = w - sideMargin - rightColW
+            deleteButton.isHidden = false
+            deleteButton.frame = CGRect(x: actionX, y: topPad, width: rightColW, height: npRowH)
+            spaceButton.isHidden = false
+            spaceButton.frame = CGRect(x: actionX, y: topPad + (npRowH + actualRowGap), width: rightColW, height: npRowH)
+            spaceCornerBadge.isHidden = true
+            modeButton.isHidden = false
+            modeButton.frame = CGRect(x: actionX, y: topPad + 2.0 * (npRowH + actualRowGap), width: rightColW, height: npRowH)
+            returnButton.isHidden = false
+            returnButton.frame = CGRect(x: actionX, y: r3Y, width: rightColW, height: npRowH)
+            return
+        }
+
+        shiftOrSecondaryButton.isHidden = false
+        spaceCornerBadge.isHidden = isTrackpadMode
 
         let showNumRow = settings.showNumberRow || page != .letters
         let baseRowGap: CGFloat = isLandscape
@@ -789,17 +907,36 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         y += mainRowH + rowGap
 
-        // Row 4: [ 123 (wide comfortable thumb key) ] [ Spacebar ] [ Return ]
+        // Row 4: [ 123 ] [ (@ or / optional) ] [ Spacebar ] [ (.com or # optional) ] [ Return ]
         let returnLeft = sideMargin + 9.0 * pitch // aligns with P's left edge
         let returnW = (w - sideMargin) - returnLeft
-        let modeW = min(returnW, min(round(w * 0.215), round(sideKeyW + pitch * 1.18)))
-        modeButton.frame = CGRect(x: sideMargin, y: y, width: modeW, height: mainRowH)
-        secondBottomButton.isHidden = true
+        let hasLeftQuick = !secondBottomButton.isHidden
+        let showRightQuick = !contextRightButton.isHidden && w >= 340
+        let hasAnyQuick = hasLeftQuick || showRightQuick
 
+        let modeW: CGFloat = hasAnyQuick
+            ? min(returnW, max(48, round(w * 0.168)))
+            : min(returnW, min(round(w * 0.215), round(sideKeyW + pitch * 1.18)))
+        modeButton.frame = CGRect(x: sideMargin, y: y, width: modeW, height: mainRowH)
         returnButton.frame = CGRect(x: returnLeft, y: y, width: returnW, height: mainRowH)
 
-        let spaceLeft = modeButton.frame.maxX + colGap
-        let spaceW = max(64, returnButton.frame.minX - colGap - spaceLeft)
+        var spaceLeft = modeButton.frame.maxX + colGap
+        var spaceRight = returnButton.frame.minX - colGap
+
+        if hasLeftQuick {
+            let leftQuickW: CGFloat = w < 360 ? 31 : 35
+            secondBottomButton.frame = CGRect(x: spaceLeft, y: y, width: leftQuickW, height: mainRowH)
+            spaceLeft = secondBottomButton.frame.maxX + colGap
+        }
+        if showRightQuick {
+            let rightQuickW: CGFloat = (contextRightButton.keyValue?.count ?? 1) > 1 ? (w < 380 ? 42 : 46) : 35
+            contextRightButton.frame = CGRect(x: spaceRight - rightQuickW, y: y, width: rightQuickW, height: mainRowH)
+            spaceRight = contextRightButton.frame.minX - colGap
+        } else if !contextRightButton.isHidden {
+            contextRightButton.frame = .zero
+        }
+
+        let spaceW = max(62, spaceRight - spaceLeft)
         spaceButton.frame = CGRect(x: spaceLeft, y: y, width: spaceW, height: mainRowH)
         spaceCornerBadge.frame = CGRect(x: spaceW - 24, y: mainRowH - 16, width: 18, height: 13)
 
@@ -836,6 +973,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         topBar.backgroundColor = palette.canvas
         keyGridContainer.backgroundColor = palette.canvas
 
+        divider0.backgroundColor = palette.dividerColor
         divider1.backgroundColor = palette.dividerColor
         divider2.backgroundColor = palette.dividerColor
 
@@ -915,11 +1053,45 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             shiftOrSecondaryButton.text = "123"
             styleSpecialKey(shiftOrSecondaryButton, invertedCapsLock: false)
             modeButton.text = "ABC"
+
+        case .numberPad:
+            let digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+            for (i, d) in digits.enumerated() {
+                let btn = numberButtons[i]
+                btn.keyValue = d
+                btn.text = d
+                btn.showsSecondaryHint = false
+                btn.secondaryValue = nil
+                btn.font = .systemFont(ofSize: 24, weight: .regular)
+                styleCharacterKey(btn)
+            }
+            let isPhone = (textDocumentProxy.keyboardType == .phonePad)
+            let leftAux = isPhone ? "+" : ","
+            let rightAux = isPhone ? "#" : "."
+            row1Buttons[0].keyValue = leftAux
+            row1Buttons[0].text = leftAux
+            row1Buttons[0].showsSecondaryHint = true
+            row1Buttons[0].secondaryValue = isPhone ? "*" : "."
+            row1Buttons[0].hintColor = palette.textPrimary.withAlphaComponent(0.36)
+            row1Buttons[0].font = .systemFont(ofSize: 22, weight: .medium)
+            styleCharacterKey(row1Buttons[0])
+
+            row1Buttons[1].keyValue = rightAux
+            row1Buttons[1].text = rightAux
+            row1Buttons[1].showsSecondaryHint = false
+            row1Buttons[1].secondaryValue = nil
+            row1Buttons[1].font = .systemFont(ofSize: 22, weight: .medium)
+            styleCharacterKey(row1Buttons[1])
+
+            modeButton.text = "ABC"
         }
 
         styleSpecialKey(deleteButton, invertedCapsLock: false)
         styleSpecialKey(modeButton, invertedCapsLock: false)
-        secondBottomButton.isHidden = true
+        updateRow4ContextKeys()
+
+        spaceButton.text = (page == .numberPad) ? "␣" : nil
+        spaceButton.font = .systemFont(ofSize: page == .numberPad ? 18 : 14, weight: .medium)
 
         spaceButton.normalColor = palette.keyNormal
         spaceButton.pressedColor = palette.keyPressed
@@ -980,23 +1152,42 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             }
             return
         }
-        if isShowingClipboard {
+        if isShowingClipboard || isShowingEmoji {
             activeSlots = []
             middlePredictionSlot = nil
             rightPredictionSlot = nil
-            slot1Control.configureIcon(systemName: "doc.on.clipboard.fill", color: palette.textPrimary, pointSize: 16.5, weight: .semibold)
+            slot1Control.configureIcon(
+                systemName: isShowingClipboard ? "doc.on.clipboard.fill" : "doc.on.clipboard",
+                color: isShowingClipboard ? palette.actionBlue : palette.textPrimary.withAlphaComponent(0.75),
+                pointSize: 16.0,
+                weight: isShowingClipboard ? .semibold : .medium
+            )
             slot1Control.isEnabled = true
-            let count = store.loadClips().count
-            slot2Control.configure(text: count > 0 ? "Pano (\(count))" : "Pano", color: palette.textSecondary, weight: .regular)
+            emojiTopButton.configureIcon(
+                systemName: isShowingEmoji ? "face.smiling.fill" : "face.smiling",
+                color: isShowingEmoji ? palette.actionBlue : palette.textPrimary.withAlphaComponent(0.75),
+                pointSize: 16.5,
+                weight: isShowingEmoji ? .semibold : .medium
+            )
+            emojiTopButton.isEnabled = true
+
+            if isShowingClipboard {
+                let count = store.loadClips().count
+                slot2Control.configure(text: count > 0 ? "Pano (\(count))" : "Pano", color: palette.textSecondary, weight: .regular)
+            } else {
+                slot2Control.configure(text: "Emojiler", color: palette.textSecondary, weight: .regular)
+            }
             slot2Control.isEnabled = false
             slot3PanoControl.configure(text: "Kapat", color: palette.textSecondary, weight: .medium)
             slot3PanoControl.isEnabled = true
             return
         }
 
-        // Left slot is always the Pano icon button
-        slot1Control.configureIcon(systemName: "doc.on.clipboard", color: palette.textPrimary.withAlphaComponent(0.82), pointSize: 16.5, weight: .medium)
+        // Left icons: Pano + Emoji
+        slot1Control.configureIcon(systemName: "doc.on.clipboard", color: palette.textPrimary.withAlphaComponent(0.82), pointSize: 16.0, weight: .medium)
         slot1Control.isEnabled = true
+        emojiTopButton.configureIcon(systemName: "face.smiling", color: palette.textPrimary.withAlphaComponent(0.82), pointSize: 16.5, weight: .medium)
+        emojiTopButton.isEnabled = true
 
         if settings.predictiveText {
             let slots = pendingSwipeAlternates ?? predictor.predict(beforeInput: currentBeforeContext())
@@ -1156,6 +1347,116 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         applyKeycapShadow(returnButton)
     }
 
+    private var isNumericPadField: Bool {
+        guard let kt = textDocumentProxy.keyboardType else { return false }
+        switch kt {
+        case .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func syncKeyboardTypeIfNeeded() {
+        let currentKT = textDocumentProxy.keyboardType ?? .default
+        if currentKT != lastObservedKeyboardType {
+            lastObservedKeyboardType = currentKT
+            userManuallyExitedNumberPad = false
+        }
+        if isNumericPadField {
+            if !userManuallyExitedNumberPad && page != .numberPad {
+                page = .numberPad
+                updateDesiredHeight()
+                refreshAllKeysAndTheme()
+            }
+        } else if page == .numberPad {
+            page = .letters
+            updateDesiredHeight()
+            refreshAllKeysAndTheme()
+        } else if page == .letters {
+            let prevLeft = secondBottomButton.keyValue
+            let prevHidden = secondBottomButton.isHidden
+            updateRow4ContextKeys()
+            if prevLeft != secondBottomButton.keyValue || prevHidden != secondBottomButton.isHidden {
+                view.setNeedsLayout()
+            }
+        }
+    }
+
+    private func updateRow4ContextKeys() {
+        guard page == .letters else {
+            secondBottomButton.isHidden = true
+            contextRightButton.isHidden = true
+            return
+        }
+        let kt = textDocumentProxy.keyboardType ?? .default
+        let leftVal: String?
+        let rightVal: String?
+        let rightAlt: String?
+
+        switch kt {
+        case .emailAddress:
+            leftVal = "@"
+            rightVal = ".com"
+            rightAlt = ".com.tr"
+        case .URL, .webSearch:
+            leftVal = "/"
+            rightVal = ".com"
+            rightAlt = ".tr"
+        case .twitter:
+            leftVal = "@"
+            rightVal = "#"
+            rightAlt = nil
+        default:
+            leftVal = nil
+            rightVal = nil
+            rightAlt = nil
+        }
+
+        if let lv = leftVal {
+            secondBottomButton.clearSymbol()
+            secondBottomButton.keyValue = lv
+            secondBottomButton.text = lv
+            secondBottomButton.isHidden = false
+            styleCharacterKey(secondBottomButton)
+        } else {
+            secondBottomButton.keyValue = nil
+            secondBottomButton.isHidden = true
+        }
+
+        if let rv = rightVal {
+            contextRightButton.clearSymbol()
+            contextRightButton.keyValue = rv
+            contextRightButton.text = rv
+            contextRightButton.secondaryValue = rightAlt
+            contextRightButton.showsSecondaryHint = settings.showSymbolHints && rightAlt != nil
+            contextRightButton.hintColor = palette.textPrimary.withAlphaComponent(0.36)
+            contextRightButton.isHidden = false
+            styleCharacterKey(contextRightButton)
+        } else {
+            contextRightButton.keyValue = nil
+            contextRightButton.secondaryValue = nil
+            contextRightButton.isHidden = true
+        }
+    }
+
+    @objc private func handleContextQuickKeyTap(_ sender: KeyControl) {
+        guard let val = sender.keyValue, !val.isEmpty else { return }
+        lastAutoCorrection = nil
+        insertCharacterFast(val)
+    }
+
+    @objc private func handleContextRightLongPress(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began,
+              let alt = contextRightButton.secondaryValue,
+              !alt.isEmpty else { return }
+        contextRightButton.setPressed(false)
+        triggerHaptic()
+        playClickIfEnabled()
+        lastAutoCorrection = nil
+        insertCharacterFast(alt)
+    }
+
     // MARK: - Direct 240Hz Multi-Touch Character & Glide Engine (Zero Key Drops)
 
     private func nearestCharacterKey(at point: CGPoint) -> (button: KeyControl, isLetterRow: Bool)? {
@@ -1166,12 +1467,19 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             (row3CharButtons, page == .letters)
         ]
 
-        // Ignore touches that belong to Row 4 bottom bar or Shift/Delete side buttons
-        if let r4MinY = spaceButton.frame.minY as CGFloat?, point.y >= r4MinY - 2 {
-            return nil
+        if page == .numberPad {
+            if deleteButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
+            if spaceButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
+            if modeButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
+            if returnButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
+        } else {
+            // Ignore touches that belong to Row 4 bottom bar or Shift/Delete side buttons
+            if let r4MinY = spaceButton.frame.minY as CGFloat?, point.y >= r4MinY - 2 {
+                return nil
+            }
+            if shiftOrSecondaryButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
+            if deleteButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
         }
-        if shiftOrSecondaryButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
-        if deleteButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return nil }
 
         var bestBtn: KeyControl?
         var bestIsLetter = false
@@ -1320,9 +1628,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
                 keyCallout.show(text: val, above: frameInCanvas, in: canvasView.bounds, isLight: palette.isLight)
             }
 
-            // Long-press secondary punctuation only when a single finger is resting cleanly
+            // Long-press secondary punctuation on letters OR Numpad '+' -> '*' / ',' -> '.'
             if !multiTouchInCurrentBurst,
-               page == .letters,
+               (page == .letters || page == .numberPad),
                settings.longPressSymbols,
                let alt = hit.button.secondaryValue,
                !alt.isEmpty {
@@ -1500,11 +1808,43 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     private static let autoReturnSymbolChars: Set<String> = ["'", "\"", "’", "`"]
+    private static let selectionWrapPairs: [String: (open: String, close: String)] = [
+        "\"": ("\"", "\""),
+        "'": ("'", "'"),
+        "(": ("(", ")"),
+        ")": ("(", ")"),
+        "[": ("[", "]"),
+        "]": ("[", "]"),
+        "{": ("{", "}"),
+        "}": ("{", "}"),
+        "«": ("«", "»"),
+        "»": ("«", "»")
+    ]
 
     private func insertCharacterFast(_ value: String) {
         isManualShiftActive = false
+        lastAutoCorrection = nil
         let wasDoubleSpacePeriod = didJustInsertDoubleSpacePeriod
         didJustInsertDoubleSpacePeriod = false
+
+        // Feature: Selected Text Quote & Bracket Wrapping ("kelime" / (kelime) instead of overwriting)
+        if let pair = Self.selectionWrapPairs[value],
+           let selected = textDocumentProxy.selectedText,
+           !selected.isEmpty {
+            let wrapped = "\(pair.open)\(selected)\(pair.close)"
+            lastSimulatedContext = nil
+            textDocumentProxy.insertText(wrapped)
+            if page != .letters && page != .numberPad {
+                page = .letters
+                updateAutoShiftState()
+                updateDesiredHeight()
+                refreshAllKeysAndTheme()
+            } else {
+                updateAutoShiftState()
+                schedulePredictionsRefresh()
+            }
+            return
+        }
 
         let smart = ShadowKeyText.smartInsert(
             value,
@@ -1520,7 +1860,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         recordSimulatedContext(smart.simulatedBefore)
 
         // Auto-return from 123/#+= to Turkish letters after apostrophe/quotes ("Kader'den") or space-snapped punctuation ("Merhaba, ")
-        if page != .letters && (Self.autoReturnSymbolChars.contains(value) || smart.insertText.hasSuffix(" ")) {
+        if page != .letters && page != .numberPad && (Self.autoReturnSymbolChars.contains(value) || smart.insertText.hasSuffix(" ")) {
             page = .letters
             updateAutoShiftState(overrideContext: smart.simulatedBefore)
             updateDesiredHeight()
@@ -1622,6 +1962,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         case .symbols2:
             page = .symbols1
             refreshAllKeysAndTheme()
+
+        case .numberPad:
+            break
         }
     }
 
@@ -1644,6 +1987,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             sender.setPressed(true)
             selectionFeedback.prepare()
         } else {
+            if page == .numberPad {
+                userManuallyExitedNumberPad = true
+            }
             isModeSpringSlideActive = false
             springSlideHoveredKey = nil
             didToggleSecondaryDuringSlide = false
@@ -1801,6 +2147,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     @objc private func handleReturnTap() {
         pendingSwipeAlternates = nil
         lastCommittedSwipeWord = nil
+        lastAutoCorrection = nil
         lastCaseCycledText = nil
         isManualShiftActive = false
         didJustInsertDoubleSpacePeriod = false
@@ -1826,8 +2173,13 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         toggleClipboardView()
     }
 
+    @objc private func handleEmojiTopTap() {
+        triggerHaptic()
+        setEmojiVisible(!isShowingEmoji)
+    }
+
     @objc private func handleSlot2Tap() {
-        if isShowingClipboard { return }
+        if isShowingClipboard || isShowingEmoji { return }
         if settings.predictiveText {
             if let slot = middlePredictionSlot {
                 applyPrediction(slot)
@@ -1848,6 +2200,10 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     @objc private func handleSlot3Tap() {
         if isShowingClipboard {
             setClipboardVisible(false)
+            return
+        }
+        if isShowingEmoji {
+            setEmojiVisible(false)
             return
         }
         if settings.predictiveText {
@@ -1874,6 +2230,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         guard !slot.display.isEmpty else { return }
         pendingSwipeAlternates = nil
         lastCommittedSwipeWord = nil
+        lastAutoCorrection = nil
         lastCaseCycledText = nil
         didJustInsertDoubleSpacePeriod = false
 
@@ -1911,7 +2268,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         recordSimulatedContext(simulated)
 
-        if page != .letters {
+        if page != .letters && page != .numberPad {
             page = .letters
             updateAutoShiftState(overrideContext: simulated)
             updateDesiredHeight()
@@ -1951,6 +2308,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
         // 0. Exact User Macro Trigger Auto-Expansion (@@, /iban, /adr)
         if let macro = predictor.exactMacroExpansion(beforeInput: beforeContext) {
+            lastAutoCorrection = nil
             for _ in 0..<macro.triggerLength {
                 textDocumentProxy.deleteBackward()
             }
@@ -1965,6 +2323,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
            before.hasSuffix(" "),
            let prevChar = before.dropLast().last,
            (prevChar.isLetter || prevChar.isNumber) {
+            lastAutoCorrection = nil
             textDocumentProxy.deleteBackward()
             textDocumentProxy.insertText(". ")
             simulatedAfter = String(before.dropLast()) + ". "
@@ -1980,10 +2339,21 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             textDocumentProxy.insertText(primary.insertion)
             simulatedAfter = String(rawBefore.dropLast(min(rawBefore.count, primary.replaceCount))) + primary.insertion
             let cleanWord = primary.insertion.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !parsed.currentPrefix.isEmpty,
+               ShadowKeyText.lower(cleanWord) != ShadowKeyText.lower(parsed.currentPrefix) {
+                lastAutoCorrection = AutoCorrectionUndoState(
+                    originalTyped: parsed.currentPrefix,
+                    insertedReplacement: primary.insertion,
+                    previousWord: parsed.previousWord
+                )
+            } else {
+                lastAutoCorrection = nil
+            }
             predictor.recordWord(cleanWord, previousWord: parsed.previousWord)
             didJustInsertDoubleSpacePeriod = false
             lastSpaceTapTime = now
         } else {
+            lastAutoCorrection = nil
             predictor.recordCompletedBeforeSpace(beforeContext)
             textDocumentProxy.insertText(" ")
             simulatedAfter = rawBefore + " "
@@ -1992,7 +2362,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         recordSimulatedContext(simulatedAfter)
 
-        if page != .letters {
+        if page != .letters && page != .numberPad {
             page = .letters
             updateAutoShiftState(overrideContext: simulatedAfter)
             updateDesiredHeight()
@@ -2096,6 +2466,29 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         deleteButton.setPressed(true)
         stopDeleteTimer()
         deleteRepeatTicks = 0
+
+        // Feature: 1-Tap Backspace Auto-Correction Undo ("Merve " -> "Meyve " + ⌫ -> restores "Merve" & learns it!)
+        if let undo = lastAutoCorrection,
+           let before = currentBeforeContext(),
+           before.hasSuffix(undo.insertedReplacement) {
+            lastAutoCorrection = nil
+            isManualShiftActive = false
+            didJustInsertDoubleSpacePeriod = false
+            triggerHaptic()
+            playClickIfEnabled()
+            for _ in 0..<undo.insertedReplacement.count {
+                textDocumentProxy.deleteBackward()
+            }
+            textDocumentProxy.insertText(undo.originalTyped)
+            let restoredContext = String(before.dropLast(undo.insertedReplacement.count)) + undo.originalTyped
+            recordSimulatedContext(restoredContext)
+            predictor.recordWord(undo.originalTyped, previousWord: undo.previousWord, boost: 3, teachSystemChecker: true)
+            updateAutoShiftState(overrideContext: restoredContext)
+            refreshPredictionsBar()
+            return
+        }
+        lastAutoCorrection = nil
+
         performSingleDelete(withHaptic: true)
 
         deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.36, repeats: false) { [weak self] _ in
@@ -2284,11 +2677,26 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private func setClipboardVisible(_ visible: Bool) {
         isShowingClipboard = visible
         if visible {
+            isShowingEmoji = false
+            emojiPanel.isHidden = true
             syncClipboardIfNeeded()
             clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: palette.isLight)
         }
-        keyGridContainer.isHidden = visible
+        keyGridContainer.isHidden = visible || isShowingEmoji
         clipboardPanel.isHidden = !visible
+        keyCallout.hide()
+        refreshAllKeysAndTheme()
+    }
+
+    private func setEmojiVisible(_ visible: Bool) {
+        isShowingEmoji = visible
+        if visible {
+            isShowingClipboard = false
+            clipboardPanel.isHidden = true
+            emojiPanel.reload(background: palette.drawerBackground, isLight: palette.isLight)
+        }
+        keyGridContainer.isHidden = visible || isShowingClipboard
+        emojiPanel.isHidden = !visible
         keyCallout.hide()
         refreshAllKeysAndTheme()
     }

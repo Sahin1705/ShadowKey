@@ -1,5 +1,23 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
+
+struct NumBoardBackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+
+    init(data: Data = Data()) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        self.data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
 
 @main
 struct ShadowKeyApp: App {
@@ -80,6 +98,32 @@ final class AppViewModel: ObservableObject {
     func resetLearnedWords() {
         store.resetLearnedWords()
         notifySuccess("Kelime hafızası sıfırlandı")
+    }
+
+    func makeBackupDocument() -> NumBoardBackupDocument? {
+        guard let data = try? store.exportBackupData() else {
+            notifySuccess("Yedek oluşturulamadı")
+            return nil
+        }
+        return NumBoardBackupDocument(data: data)
+    }
+
+    func notifyBackupSaved() {
+        notifySuccess("Yedek dosyası kaydedildi")
+    }
+
+    func importBackupFile(from url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let data = try? Data(contentsOf: url),
+              let summary = try? store.importBackupData(data) else {
+            notifySuccess("Geçersiz yedek dosyası")
+            return
+        }
+        refresh()
+        notifySuccess("Yedek yüklendi (\(summary.clipsCount) pano, \(summary.shortcutsCount) kısayol)")
     }
 
     func saveShortcut(id: UUID?, trigger: String, expansion: String) {
@@ -882,10 +926,13 @@ struct TypingPreferencesTab: View {
     let onOpenSetupDetails: () -> Void
     @State private var confirmingResetWords = false
     @State private var showingChangelog = false
+    @State private var exportDocument: NumBoardBackupDocument?
+    @State private var showingBackupExporter = false
+    @State private var showingBackupImporter = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.12"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "11"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.13"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "12"
         return "v\(ver) (Build \(build))"
     }
 
@@ -1073,6 +1120,43 @@ struct TypingPreferencesTab: View {
                         }
                     }
 
+                    Button {
+                        if let doc = vm.makeBackupDocument() {
+                            exportDocument = doc
+                            showingBackupExporter = true
+                        }
+                    } label: {
+                        HStack(spacing: 13) {
+                            AppleIconBadge(symbol: "square.and.arrow.up.fill", color: .teal)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Verileri Yedekle (Dışa Aktar)")
+                                    .foregroundStyle(.primary)
+                                Text("Sabit IBAN, kısayol, ayar ve öğrenilen kelimeleri .json olarak kaydeder")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showingBackupImporter = true
+                    } label: {
+                        HStack(spacing: 13) {
+                            AppleIconBadge(symbol: "square.and.arrow.down.fill", color: .green)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Yedekten Geri Yükle")
+                                    .foregroundStyle(.primary)
+                                Text("Mevcut kayıtlarınızı silmeden yedek dosyasındaki verileri birleştirir")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .buttonStyle(.plain)
+
                     Button(role: .destructive) {
                         confirmingResetWords = true
                     } label: {
@@ -1136,6 +1220,24 @@ struct TypingPreferencesTab: View {
             }
             .sheet(isPresented: $showingChangelog) {
                 ChangelogSheet(currentVersionText: appVersionText)
+            }
+            .fileExporter(
+                isPresented: $showingBackupExporter,
+                document: exportDocument,
+                contentType: .json,
+                defaultFilename: "NumBoard-Yedek.json"
+            ) { result in
+                if case .success = result {
+                    vm.notifyBackupSaved()
+                }
+            }
+            .fileImporter(
+                isPresented: $showingBackupImporter,
+                allowedContentTypes: [.json]
+            ) { result in
+                if case .success(let url) = result {
+                    vm.importBackupFile(from: url)
+                }
             }
             .confirmationDialog(
                 "Öğrenilen kelimeler sıfırlansın mı?",
@@ -1774,6 +1876,48 @@ private struct FullFeaturesGuideSheet: View {
             detail: "Cümle sonunda boşluk tuşuna art arda iki kez dokunduğunuzda otomatik olarak nokta ve boşluk koyup yeni cümleyi büyük harfle başlatır."
         ),
         GuideEntry(
+            category: "Pratik Parmak Hareketleri",
+            symbol: "quote.opening",
+            color: .pink,
+            title: "Seçili Metni Tırnak veya Parantez İçine Alma",
+            detail: "Bir kelimeyi veya cümleyi seçip \", ', (, [ veya { tuşuna bastığınızda metni silmek yerine otomatik olarak \"kelime\" veya (kelime) şeklinde iki yandan sarmalar."
+        ),
+        GuideEntry(
+            category: "Pratik Parmak Hareketleri",
+            symbol: "number.square.fill",
+            color: .green,
+            title: "E-posta / URL Tuşları ve Büyük 3×4 Rakam Takımı",
+            detail: "E-posta ve adres çubuklarında boşluk tuşunun yanına otomatik @, / ve .com (.com.tr / .tr basılı tutma) gelir; telefon ve tutar kutularında ise büyük 3×4 sayısal tuş takımı açılır."
+        ),
+        GuideEntry(
+            category: "Türkçe Tahmin ve Kaydırarak Yazma",
+            symbol: "arrow.uturn.backward.circle.fill",
+            color: .orange,
+            title: "Otomatik Düzeltmeyi Tek ⌫ ile Geri Alma",
+            detail: "Boşluğa bastığınızda klavye bir kelimeyi yanlışlıkla düzeltirse hemen ardından bir kez ⌫ Sil tuşuna basın; tek dokunuşta ilk yazdığınız kelimeye geri döner ve o kelimeyi hafızaya alır."
+        ),
+        GuideEntry(
+            category: "Türkçe Tahmin ve Kaydırarak Yazma",
+            symbol: "character.cursor.ibeam",
+            color: .indigo,
+            title: "Otomatik Özel İsim & Şehir Kesme Ayırıcı",
+            detail: "Kesme işaretiyle uğraşmadan düz \"istanbula\", \"ankaradan\", \"türkiyenin\" veya \"ahmetle\" yazdığınızda üst barda \"İstanbul'a\", \"Ankara'dan\", \"Türkiye'nin\" olarak hazır sunar."
+        ),
+        GuideEntry(
+            category: "Türkçe Tahmin ve Kaydırarak Yazma",
+            symbol: "function",
+            color: .teal,
+            title: "Yazarken Satır İçi Hesap Makinesi",
+            detail: "Uygulamadan çıkmadan metin kutusuna \"450+320=\" veya \"1450*1,20=\" yazdığınızda sonucu üst öneri çubuğunda anında hesaplayıp tek dokunuşla cevabı yazar."
+        ),
+        GuideEntry(
+            category: "Türkçe Tahmin ve Kaydırarak Yazma",
+            symbol: "face.smiling.fill",
+            color: .yellow,
+            title: "Dahili Hızlı Emoji Çekmecesi ve Emoji Tahmini",
+            detail: "Üst bardaki 😊 simgesiyle klavyeden çıkmadan sık kullanılan ve kategorili emojilere ulaşabilir; \"kalp\", \"tebrikler\", \"maşallah\" gibi kelimelerde sağ bölmeden doğrudan emoji seçebilirsiniz."
+        ),
+        GuideEntry(
             category: "Türkçe Tahmin ve Kaydırarak Yazma",
             symbol: "scope",
             color: .purple,
@@ -2358,6 +2502,19 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.13",
+            build: "Build 12",
+            title: "6 Yeni Akıllı Yardımcı: Geri Alma, Hesaplama, Emoji & Yedekleme",
+            highlights: [
+                "Otomatik düzeltmeyi tek ⌫ Sil dokunuşuyla ilk yazılan haline geri alma ve kelimeyi otomatik öğrenme eklendi.",
+                "81 il, ülke ve özel isimler için otomatik kesme işareti ayırıcı (istanbula → İstanbul'a) ve satır içi anında hesap makinesi (450+320= → 770) eklendi.",
+                "Üst bara dahili hızlı 😊 Emoji çekmecesi ve Türkçe kelimeye göre emoji önerisi eklendi.",
+                "E-posta/URL kutularına @, / ve .com kısayolları; telefon ve tutar kutularına büyük 3×4 Rakam Tuş Takımı eklendi.",
+                "Seçili metni tırnak/parantez içine alma ve Ayarlar'a tam .json Yedekleme / Geri Yükleme eklendi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.12",
             build: "Build 11",
             title: "277.000 Kelimelik Dev Türkçe Hazne & İkili Cümle Tahmini",
@@ -2366,7 +2523,7 @@ private struct AppReleaseNote: Identifiable {
                 "Sonraki kelime tahmini için 140'tan fazla günlük konuşma ikili kelime (bigram) bağlamı ve yeni WhatsApp kısaltmaları eklendi.",
                 "Kişisel öğrenme hafızası kapasitesi 5.000 kelimeden 15.000 kelimeye ve 8.000 ikili cümle bağlamına yükseltildi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.11",
@@ -2448,16 +2605,6 @@ private struct AppReleaseNote: Identifiable {
             highlights: [
                 "Uygulama Klavyem, Panom, Kısayollar ve Ayarlar olarak 4 sekmeli saf iOS tasarımına geçirildi.",
                 "Pano simgesi üst öneri barının soluna alındı; e-posta (.com) büyük harf koruması ve 2 boşluk noktalama kuralı eklendi."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.03",
-            build: "Build 1.3",
-            title: "İsteğe Bağlı Sembol İpuçları & Akıllı Yapıştırma",
-            highlights: [
-                "Tuş üstü küçük noktalama ipuçlarını tercihe göre gizleme/gösterme ayarı eklendi.",
-                "Kelime + 1 boşluk sonrasında konulan noktalama işaretini otomatik kelime sonuna bitiştirme eklendi."
             ],
             isCurrent: false
         )

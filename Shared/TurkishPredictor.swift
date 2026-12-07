@@ -491,6 +491,23 @@ public final class TurkishPredictor {
             }
         }
 
+        // 0b. Inline Instant Calculator ("450+320=", "1450*1.20=", "(250+150)/4=", "1000+20%=")
+        if let math = Self.evaluateMathToken(trailingToken) {
+            if math.hasTrailingEquals {
+                return [
+                    PredictionSlot(display: "\"\(trailingToken)\"", insertion: " ", replaceCount: 0, isLiteralKeep: true),
+                    PredictionSlot(display: "🧮 \(math.formatted)", insertion: math.formatted + " ", replaceCount: 0, isPrimary: true),
+                    PredictionSlot(display: "↻ \(math.formatted)", insertion: math.formatted + " ", replaceCount: trailingToken.count)
+                ]
+            } else {
+                return [
+                    PredictionSlot(display: "\"\(trailingToken)\"", insertion: " ", replaceCount: 0, isLiteralKeep: true),
+                    PredictionSlot(display: "= \(math.formatted)", insertion: "=" + math.formatted + " ", replaceCount: 0, isPrimary: true),
+                    PredictionSlot(display: math.formatted, insertion: math.formatted + " ", replaceCount: trailingToken.count)
+                ]
+            }
+        }
+
         let ctx = Self.parseContext(beforeInput)
 
         if ctx.currentPrefix.isEmpty {
@@ -538,6 +555,15 @@ public final class TurkishPredictor {
                 ]
             }
 
+            if let prev = ctx.previousWord,
+               let emoji = Self.lookupEmoji(for: prev) {
+                return [
+                    PredictionSlot(display: pool[1], insertion: pool[1] + " ", replaceCount: 0),
+                    PredictionSlot(display: pool[0], insertion: pool[0] + " ", replaceCount: 0, isPrimary: true),
+                    PredictionSlot(display: emoji, insertion: emoji + " ", replaceCount: 0)
+                ]
+            }
+
             return [
                 PredictionSlot(display: pool[1], insertion: pool[1] + " ", replaceCount: 0),
                 PredictionSlot(display: pool[0], insertion: pool[0] + " ", replaceCount: 0, isPrimary: true),
@@ -564,6 +590,14 @@ public final class TurkishPredictor {
         let primaryLower = ShadowKeyText.lower(primary)
         let isCorrection = primaryLower != prefixLower && !primaryLower.hasPrefix(prefixLower)
         let literalDisplay = isCorrection ? "\"\(rawPrefix)\"" : rawPrefix
+
+        if let emoji = Self.lookupEmoji(for: rawPrefix) {
+            return [
+                PredictionSlot(display: literalDisplay, insertion: " ", replaceCount: 0, isPrimary: false, isLiteralKeep: true),
+                PredictionSlot(display: primary, insertion: primary + " ", replaceCount: replaceLen, isPrimary: true),
+                PredictionSlot(display: emoji, insertion: emoji + " ", replaceCount: replaceLen, isPrimary: false)
+            ]
+        }
 
         return [
             PredictionSlot(display: literalDisplay, insertion: " ", replaceCount: 0, isPrimary: false, isLiteralKeep: true),
@@ -606,6 +640,11 @@ public final class TurkishPredictor {
             if isKnownOrValidTurkishWord(resolved) {
                 appendUnique(resolved)
             }
+        }
+
+        // 3b. Turkish Proper Noun & 81-Province Apostrophe Resolver ("istanbula" -> "İstanbul'a", "turkiyenin" -> "Türkiye'nin")
+        if let properSplit = resolveProperNounApostrophe(rawPrefix: rawPrefix, prefixLower: prefixLower, foldedPrefix: foldedPrefix) {
+            appendUnique(properSplit)
         }
 
         // 4. Contextual Bigram Prefix Match
@@ -813,6 +852,13 @@ public final class TurkishPredictor {
     private func applyCase(_ word: String, capitalize: Bool, allCaps: Bool) -> String {
         guard !word.isEmpty else { return word }
         if allCaps { return ShadowKeyText.upper(word) }
+        // Preserve already-capitalized proper nouns (e.g. "İstanbul'a", "Türkiye'nin", "WhatsApp") even mid-sentence
+        if let first = word.first {
+            let fStr = String(first)
+            if fStr == ShadowKeyText.upper(fStr) && fStr != ShadowKeyText.lower(fStr) {
+                return word
+            }
+        }
         if capitalize {
             let first = String(word.prefix(1))
             let rest = String(word.dropFirst())
@@ -1335,5 +1381,327 @@ public final class TurkishPredictor {
             }
             return "nrmlkdystşz".contains(nextChar) ? 0.45 : 0.25
         }
+    }
+
+    // MARK: - Inline Turkish Arithmetic Calculator ("450+320=" -> "770", "1450*1,20=" -> "1.740")
+
+    private static let mathFormatter: NumberFormatter = {
+        let nf = NumberFormatter()
+        nf.locale = ShadowKeyText.trLocale
+        nf.numberStyle = .decimal
+        nf.maximumFractionDigits = 4
+        nf.minimumFractionDigits = 0
+        nf.usesGroupingSeparator = true
+        return nf
+    }()
+
+    public static func evaluateMathToken(_ rawToken: String) -> (formatted: String, hasTrailingEquals: Bool)? {
+        guard rawToken.count >= 3, rawToken.count <= 40 else { return nil }
+        let hasEquals = rawToken.hasSuffix("=")
+        let body = hasEquals ? String(rawToken.dropLast()) : rawToken
+        guard !body.isEmpty else { return nil }
+
+        // Require digits and valid math characters only; without '=' require +, *, ×, or ÷ so dates (07/12/2026) and ranges (10-15) never misfire
+        let validMathChars = Set("0123456789.,+-*×xX/÷()% ")
+        if !body.allSatisfy({ validMathChars.contains($0) }) { return nil }
+        let explicitOps: Set<Character> = hasEquals ? ["+", "-", "*", "×", "x", "X", "/", "÷"] : ["+", "*", "×", "÷"]
+        guard body.contains(where: { explicitOps.contains($0) }) else { return nil }
+
+        // Normalize operators and decimal separator (handle "1.250,50" vs "1450*1.20")
+        var normalized = ""
+        let chars = Array(body)
+        for (i, ch) in chars.enumerated() {
+            switch ch {
+            case "×", "x", "X": normalized.append("*")
+            case "÷": normalized.append("/")
+            case ",": normalized.append(".")
+            case ".":
+                // Treat '.' as thousands separator only when followed by exactly 3 digits and a non-digit (and comma exists in expression)
+                if body.contains(","),
+                   i + 3 < chars.count,
+                   chars[i + 1].isNumber, chars[i + 2].isNumber, chars[i + 3].isNumber,
+                   (i + 4 == chars.count || !chars[i + 4].isNumber) {
+                    continue
+                }
+                normalized.append(".")
+            case " ": continue
+            default: normalized.append(ch)
+            }
+        }
+
+        guard var parser = MathParser(normalized),
+              let result = parser.parseFull(),
+              result.isFinite,
+              abs(result) < 1e15 else { return nil }
+
+        // Skip trivial single-number identity (e.g. "+50" without a binary operation)
+        if Double(normalized) != nil { return nil }
+
+        let cleanResult = abs(result) < 1e-10 ? 0.0 : result
+        guard let formatted = mathFormatter.string(from: NSNumber(value: cleanResult)) else { return nil }
+        return (formatted, hasEquals)
+    }
+
+    private struct MathParser {
+        let chars: [Character]
+        var pos: Int = 0
+
+        init?(_ input: String) {
+            guard !input.isEmpty else { return nil }
+            self.chars = Array(input)
+        }
+
+        mutating func parseFull() -> Double? {
+            guard let val = parseAddSub(), pos == chars.count else { return nil }
+            return val
+        }
+
+        private mutating func parseAddSub() -> Double? {
+            guard var lhs = parseMulDiv() else { return nil }
+            var hadBinaryOp = false
+            while pos < chars.count, (chars[pos] == "+" || chars[pos] == "-") {
+                let op = chars[pos]
+                pos += 1
+                let mark = pos
+                guard var rhs = parseMulDiv() else { return nil }
+                // Pocket-calculator percentage: "1000+20%" -> 1000 + (1000 * 0.20)
+                if mark < pos, chars[pos - 1] == "%" {
+                    rhs = lhs * rhs
+                }
+                lhs = (op == "+") ? (lhs + rhs) : (lhs - rhs)
+                hadBinaryOp = true
+            }
+            _ = hadBinaryOp
+            return lhs
+        }
+
+        private mutating func parseMulDiv() -> Double? {
+            guard var lhs = parseUnary() else { return nil }
+            while pos < chars.count, (chars[pos] == "*" || chars[pos] == "/") {
+                let op = chars[pos]
+                pos += 1
+                guard let rhs = parseUnary() else { return nil }
+                if op == "/" {
+                    guard abs(rhs) > 1e-12 else { return nil }
+                    lhs /= rhs
+                } else {
+                    lhs *= rhs
+                }
+            }
+            return lhs
+        }
+
+        private mutating func parseUnary() -> Double? {
+            if pos < chars.count {
+                if chars[pos] == "+" { pos += 1; return parseUnary() }
+                if chars[pos] == "-" { pos += 1; return parseUnary().map { -$0 } }
+            }
+            return parsePrimary()
+        }
+
+        private mutating func parsePrimary() -> Double? {
+            guard pos < chars.count else { return nil }
+            var val: Double?
+            if chars[pos] == "(" {
+                pos += 1
+                val = parseAddSub()
+                guard pos < chars.count, chars[pos] == ")" else { return nil }
+                pos += 1
+            } else {
+                let start = pos
+                var dotCount = 0
+                while pos < chars.count, (chars[pos].isNumber || chars[pos] == ".") {
+                    if chars[pos] == "." { dotCount += 1; if dotCount > 1 { return nil } }
+                    pos += 1
+                }
+                guard pos > start else { return nil }
+                val = Double(String(chars[start..<pos]))
+            }
+            if pos < chars.count, chars[pos] == "%" {
+                pos += 1
+                val = val.map { $0 / 100.0 }
+            }
+            return val
+        }
+    }
+
+    // MARK: - Turkish Proper Noun & 81-Province Apostrophe Splitter ("istanbula" -> "İstanbul'a")
+
+    private static let alwaysProperNouns: [String] = [
+        // Unambiguous Turkish Provinces, Major Districts & Countries
+        "Adana", "Adıyaman", "Afyonkarahisar", "Aksaray", "Amasya", "Ankara", "Antalya", "Ardahan", "Artvin",
+        "Balıkesir", "Bartın", "Bayburt", "Bilecik", "Bingöl", "Bitlis", "Bolu", "Burdur", "Bursa",
+        "Çanakkale", "Çankırı", "Çorum", "Diyarbakır", "Düzce", "Edirne", "Elazığ", "Erzincan", "Erzurum",
+        "Eskişehir", "Gaziantep", "Giresun", "Gümüşhane", "Hakkari", "Hatay", "Iğdır", "Isparta", "İstanbul",
+        "İzmir", "Kahramanmaraş", "Karabük", "Karaman", "Kars", "Kastamonu", "Kayseri", "Kırıkkale",
+        "Kırklareli", "Kırşehir", "Kilis", "Kocaeli", "Konya", "Kütahya", "Malatya", "Manisa", "Mardin",
+        "Mersin", "Muğla", "Nevşehir", "Niğde", "Osmaniye", "Rize", "Sakarya", "Samsun", "Siirt", "Sinop",
+        "Sivas", "Şanlıurfa", "Şırnak", "Tekirdağ", "Tokat", "Trabzon", "Tunceli", "Yalova", "Yozgat", "Zonguldak",
+        "Kadıköy", "Beşiktaş", "Üsküdar", "Bakırköy", "Şişli", "Beyoğlu", "Ataşehir", "Ümraniye", "Pendik",
+        "Maltepe", "Kartal", "Sarıyer", "Çankaya", "Keçiören", "Karşıyaka", "Bornova", "Çeşme", "Bodrum",
+        "Marmaris", "Fethiye", "Alanya", "Gebze", "İzmit", "Çorlu", "İskenderun", "Bandırma", "Kuşadası",
+        "Türkiye", "Almanya", "İngiltere", "Fransa", "İtalya", "İspanya", "Hollanda", "Belçika", "İsviçre",
+        "Avusturya", "Yunanistan", "Rusya", "Ukrayna", "Amerika", "Kanada", "Japonya", "Azerbaycan", "Kıbrıs", "Avrupa",
+        // Unambiguous Turkish First Names
+        "Ahmet", "Mehmet", "Mustafa", "İbrahim", "İsmail", "Hüseyin", "Hasan", "Süleyman", "Abdullah",
+        "Mahmut", "Recep", "Salih", "Fatih", "Emre", "Burak", "Serkan", "Gökhan", "Hakan", "Oğuz", "Tolga",
+        "Kerem", "Furkan", "Bekir", "Caner", "Volkan", "Erkan", "Şahin", "Murat", "Ömer", "Yusuf", "Osman",
+        "Halil", "Ramazan", "Enes", "Yasin", "Sinan", "Uğur", "Onur", "Kaan", "Arda", "Mert",
+        "Ayşe", "Fatma", "Emine", "Hatice", "Zeynep", "Merve", "Zehra", "Meryem", "Zeliha", "Büşra",
+        "Kübra", "Betül", "Yasemin", "Ebru", "Ceren", "Selin", "Ecem", "Gizem", "Gamze", "Tuğba",
+        "Dilara", "Melike", "Şeyma", "Rabia", "Beyza", "Aleyna", "Esra", "Sibel", "Seda", "Defne"
+    ]
+
+    // Homograph cities/names that only split with apostrophe when user started with an uppercase letter ("Ordudan" -> "Ordu'dan", while "ordudan" stays common noun)
+    private static let capitalOnlyProperNouns: [String] = [
+        "Ordu", "Ağrı", "Aydın", "Denizli", "Uşak", "Batman", "Van", "Muş",
+        "Deniz", "Barış", "Umut", "Özlem", "Sevgi", "Pınar", "Gül", "Sultan", "Ali", "Cem", "Eylül", "Hilal"
+    ]
+
+    private static let alwaysProperByFolded: [String: String] = {
+        var map: [String: String] = [:]
+        map.reserveCapacity(alwaysProperNouns.count)
+        for p in alwaysProperNouns {
+            map[foldASCII(p)] = p
+        }
+        return map
+    }()
+
+    private static let capitalOnlyProperByFolded: [String: String] = {
+        var map: [String: String] = [:]
+        map.reserveCapacity(capitalOnlyProperNouns.count)
+        for p in capitalOnlyProperNouns {
+            map[foldASCII(p)] = p
+        }
+        return map
+    }()
+
+    private func resolveProperNounApostrophe(rawPrefix: String, prefixLower: String, foldedPrefix: String) -> String? {
+        guard rawPrefix.count >= 4, !rawPrefix.contains("'"), !rawPrefix.contains("’") else { return nil }
+        let startedUppercase = rawPrefix.first.map {
+            let s = String($0)
+            return s == ShadowKeyText.upper(s) && s != ShadowKeyText.lower(s)
+        } ?? false
+
+        // Try longest stem first (suffixes are 1..5 folded ASCII chars, e.g. "a", "da", "dan", "nin", "deki", "ndan")
+        let minStemLen = 3
+        let maxSuffixLen = min(5, foldedPrefix.count - minStemLen)
+        guard maxSuffixLen >= 1 else { return nil }
+
+        for sufLen in 1...maxSuffixLen {
+            let stemFolded = String(foldedPrefix.dropLast(sufLen))
+            let sufFolded = String(foldedPrefix.suffix(sufLen))
+
+            var canonicalStem: String? = Self.alwaysProperByFolded[stemFolded]
+            if canonicalStem == nil, startedUppercase {
+                canonicalStem = Self.capitalOnlyProperByFolded[stemFolded]
+            }
+            if canonicalStem == nil, startedUppercase {
+                if let contact = contactWords.first(where: { Self.foldASCII($0.output) == stemFolded && !$0.output.contains(" ") }) {
+                    canonicalStem = ShadowKeyText.titleCase(contact.output)
+                }
+            }
+            guard let proper = canonicalStem else { continue }
+
+            // Avoid splitting everyday lowercase common words that happen to exist in top corpus unless capitalized ("fatihin" -> "Fatih'in" OK, "merak" no match)
+            if !startedUppercase, sufLen <= 2, corpus.containsExact(prefixLower) {
+                // Allow unambiguous cities/countries even if corpus happens to contain the un-apostrophized form
+                let topPlaces: Set<String> = ["istanbul", "ankara", "izmir", "antalya", "bursa", "kocaeli", "turkiye", "almanya"]
+                if !topPlaces.contains(stemFolded) { continue }
+            }
+
+            if let validSuffix = Self.inflectProperNounSuffix(for: proper, foldedSuffix: sufFolded) {
+                return "\(proper)'\(validSuffix)"
+            }
+        }
+        return nil
+    }
+
+    private static func inflectProperNounSuffix(for proper: String, foldedSuffix: String) -> String? {
+        let low = ShadowKeyText.lower(proper)
+        guard let lastChar = low.last,
+              let lastVowel = low.last(where: { trVowels.contains($0) }) else { return nil }
+
+        let endsWithVowel = trVowels.contains(lastChar)
+        let isFront = trFrontVowels.contains(lastVowel)
+        let twoWayA = isFront ? "e" : "a"
+        let fourWayI: String = {
+            switch lastVowel {
+            case "a", "ı": return "ı"
+            case "e", "i": return "i"
+            case "o", "u": return "u"
+            case "ö", "ü": return "ü"
+            default: return "i"
+            }
+        }()
+        let voiceless = Set("fstkçşhp").contains(lastChar)
+        let locCons = voiceless ? "t" : "d"
+
+        // Exact valid Turkish proper-noun inflectional suffixes mapped from folded input
+        var candidates: [String] = []
+        if endsWithVowel {
+            candidates = [
+                "y\(twoWayA)",                     // Ankara'ya, Türkiye'ye
+                "y\(fourWayI)",                    // Ankara'yı, Türkiye'yi
+                "n\(fourWayI)n",                   // Ankara'nın, Türkiye'nin
+                "yl\(twoWayA)",                    // Ankara'yla, Ayşe'yle
+                "\(locCons)\(twoWayA)",            // Ankara'da, Türkiye'de
+                "\(locCons)\(twoWayA)n",           // Ankara'dan, Türkiye'den
+                "\(locCons)\(twoWayA)ki"           // Ankara'daki, Türkiye'deki
+            ]
+        } else {
+            candidates = [
+                twoWayA,                           // İstanbul'a, İzmir'e
+                fourWayI,                          // İstanbul'u, Ahmet'i
+                "\(fourWayI)n",                    // İstanbul'un, Şahin'in
+                "l\(twoWayA)",                     // Ahmet'le, Murat'la
+                "\(locCons)\(twoWayA)",            // İstanbul'da, Beşiktaş'ta, Ahmet'te
+                "\(locCons)\(twoWayA)n",           // İstanbul'dan, Beşiktaş'tan, Ahmet'ten
+                "\(locCons)\(twoWayA)ki",          // İstanbul'daki, Beşiktaş'taki
+                "n\(locCons)\(twoWayA)",           // (possessive compound fallback skipped unless exact)
+            ]
+            candidates.removeLast()
+        }
+
+        // Direct match (including automatic assimilation fix: e.g. "besiktasda" -> folded "da" corrected to "ta" -> "Beşiktaş'ta"!)
+        for c in candidates {
+            let cf = foldASCII(c)
+            if cf == foldedSuffix { return c }
+            // Auto-fix voiced/voiceless assimilation typo ("ahmetden" -> "Ahmet'ten", "besiktasda" -> "Beşiktaş'ta")
+            if voiceless {
+                if foldedSuffix == "d\(twoWayA)" && c == "t\(twoWayA)" { return c }
+                if foldedSuffix == "d\(twoWayA)n" && c == "t\(twoWayA)n" { return c }
+                if foldedSuffix == "d\(twoWayA)ki" && c == "t\(twoWayA)ki" { return c }
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Contextual Turkish Emoji Suggestions
+
+    private static let wordEmojis: [String: String] = [
+        "kalp": "❤️", "aşk": "❤️", "aşkım": "❤️", "sevgilim": "❤️", "öpücük": "😘", "öptüm": "😘",
+        "gül": "🌹", "çiçek": "🌸", "alkış": "👏", "bravo": "👏", "helal": "👏",
+        "tebrikler": "🎉", "tebrik": "🎉", "kutlama": "🎉", "parti": "🥳",
+        "kutlu": "🎂", "pasta": "🎂", "hediye": "🎁",
+        "ateş": "🔥", "harika": "✨", "mükemmel": "✨", "süper": "🔥", "yıldız": "⭐️",
+        "kahve": "☕", "çay": "🫖", "yemek": "🍽️", "afiyet": "😋", "pizza": "🍕",
+        "güneş": "☀️", "günaydın": "☀️", "geceler": "🌙", "yağmur": "🌧️", "kar": "❄️",
+        "uçak": "✈️", "tatil": "🏖️", "deniz": "🌊", "araba": "🚗", "ev": "🏠",
+        "para": "💸", "maaş": "💸", "nazar": "🧿", "maşallah": "🧿",
+        "dua": "🙏", "inşallah": "🙏", "amin": "🙏", "lütfen": "🙏", "teşekkürler": "🙏",
+        "uyku": "😴", "uykum": "😴", "komik": "😂", "haha": "😂", "kahkaha": "🤣",
+        "üzgün": "😔", "üzüldüm": "😔", "ağla": "😢", "kızgın": "😡", "şaşkın": "😮",
+        "tamam": "👍", "onay": "✅", "tamamdır": "👍", "dikkat": "⚠️",
+        "konum": "📍", "telefon": "📱", "mesaj": "💬", "müzik": "🎵", "şarkı": "🎶",
+        "futbol": "⚽", "maç": "⚽", "aslan": "🦁", "kedi": "🐱", "köpek": "🐶",
+        "bayrak": "🇹🇷", "türkiye": "🇹🇷", "göz": "👀", "güç": "💪"
+    ]
+
+    public static func lookupEmoji(for word: String) -> String? {
+        let low = ShadowKeyText.lower(word.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard low.count >= 2 else { return nil }
+        if let exact = wordEmojis[low] { return exact }
+        return nil
     }
 }
