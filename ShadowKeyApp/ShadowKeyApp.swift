@@ -38,6 +38,7 @@ final class AppViewModel: ObservableObject {
     @Published var clips: [ClipItem] = []
     @Published var shortcuts: [TextShortcut] = []
     @Published var isKeyboardEnabled = false
+    @Published var hasExtraSystemKeyboards = false
     @Published var toastMessage: String?
 
     private let store = ShadowKeyStore.shared
@@ -60,6 +61,13 @@ final class AppViewModel: ObservableObject {
         isKeyboardEnabled = modes.contains { mode in
             guard let id = mode.value(forKey: "identifier") as? String else { return false }
             return id.contains("com.sahin.shadowkey")
+        }
+        hasExtraSystemKeyboards = modes.contains { mode in
+            let id = ((mode.value(forKey: "identifier") as? String) ?? "").lowercased()
+            let lang = (mode.primaryLanguage ?? "").lowercased()
+            if id.contains("com.sahin.shadowkey") { return false }
+            if id.contains("emoji") || lang.contains("emoji") { return false }
+            return true
         }
     }
 
@@ -353,6 +361,13 @@ struct HomeKeyboardTab: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
+
+                if vm.hasExtraSystemKeyboards {
+                    BuiltInKeyboardInfoBox(actionTitle: "Klavye Ayarlarını Aç") {
+                        vm.openSystemSettings()
+                    }
+                    .padding(.vertical, 4)
+                }
             }
         } else {
             Section {
@@ -371,6 +386,9 @@ struct HomeKeyboardTab: View {
                     SetupStepRow(number: "1", title: "Klavyelere Ekleyin", detail: "Ayarlar'da NumBoard → Klavyeler menüsünden NumBoard'u açın.")
                     SetupStepRow(number: "2", title: "Tam Erişimi Açın", detail: "Titreşim, ses ve pano geçmişi için \"Tam Erişim'e İzin Ver\"i açın.")
                     SetupStepRow(number: "3", title: "Yapıştırma İznini Açın", detail: "\"Diğer Uygulamalardan Yapıştırma → İzin Ver\" seçerek uyarıyı kapatın.")
+                    SetupStepRow(number: "4", title: "Yerleşik Klavyeyi Kaldırın", detail: "Genel → Klavye → Klavyeler → Düzenle'den iOS klavyesini silip yalnızca NumBoard ve Emoji bırakın.")
+
+                    BuiltInKeyboardInfoBox(actionTitle: nil, onAction: nil)
 
                     HStack(spacing: 10) {
                         Button {
@@ -751,6 +769,7 @@ struct ShortcutsManagerTab: View {
     private let starters: [StarterTemplate] = [
         StarterTemplate(id: "email", trigger: "@@", label: "E-postam", placeholder: "ornek@gmail.com", icon: "envelope.fill", color: .blue),
         StarterTemplate(id: "iban", trigger: "/iban", label: "IBAN Numaram", placeholder: "TR00 0000 0000 0000 0000 0000 00", icon: "creditcard.fill", color: .green),
+        StarterTemplate(id: "tracking", trigger: "/kargo", label: "Son Kopyalanan Kod ({pano})", placeholder: "Takip / referans kodunuz: {pano}", icon: "shippingbox.fill", color: .indigo),
         StarterTemplate(id: "home", trigger: "/ev", label: "Ev Adresim", placeholder: "Mahalle, sokak, bina ve daire no…", icon: "house.fill", color: .orange),
         StarterTemplate(id: "phone", trigger: "/tel", label: "Telefonum", placeholder: "05XX XXX XX XX", icon: "phone.fill", color: .purple)
     ]
@@ -930,16 +949,55 @@ struct TypingPreferencesTab: View {
     @State private var exportDocument: NumBoardBackupDocument?
     @State private var showingBackupExporter = false
     @State private var showingBackupImporter = false
+    @FocusState private var isSettingsTestFocused: Bool
+    @State private var settingsTestText = ""
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.18"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "17"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.19"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "18"
         return "v\(ver) (Build \(build))"
     }
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "keyboard.badge.eye.fill")
+                            .font(.body)
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.top, 3)
+
+                        TextField("Ayarları burada canlı deneyin (/saat, 1.000+2.000=, 0→₺)…", text: $settingsTestText, axis: .vertical)
+                            .focused($isSettingsTestFocused)
+                            .lineLimit(1...3)
+                            .font(.subheadline)
+
+                        if !settingsTestText.isEmpty {
+                            Button {
+                                settingsTestText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 3)
+                } header: {
+                    HStack {
+                        Text("Canlı Deneme Kutusu")
+                        Spacer()
+                        if isSettingsTestFocused {
+                            Button("Bitti") {
+                                isSettingsTestFocused = false
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .textCase(nil)
+                        }
+                    }
+                }
+
                 Section("Ses ve Titreşim") {
                     HStack(spacing: 13) {
                         AppleIconBadge(symbol: "iphone.radiowaves.left.and.right", color: .orange)
@@ -1414,6 +1472,24 @@ private struct ShortcutEditorSheet: View {
                         .lineLimit(3...7)
                         .font(.body)
 
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach([("{pano}", "Son Kopya"), ("{saat}", "Saat"), ("{tarih}", "Tarih")], id: \.0) { token, label in
+                                Button {
+                                    expansion += (expansion.isEmpty || expansion.hasSuffix(" ")) ? token : " \(token)"
+                                } label: {
+                                    Text("+ \(token) (\(label))")
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
                     if UIPasteboard.general.hasStrings, expansion.isEmpty {
                         PasteButton(payloadType: String.self) { strings in
                             if let first = strings.first {
@@ -1424,6 +1500,8 @@ private struct ShortcutEditorSheet: View {
                     }
                 } header: {
                     Text("Yerine Yazılacak Uzun Metin")
+                } footer: {
+                    Text("İpucu: Metnin içine {pano} eklerseniz son kopyaladığınız takip numarası veya bilgiyi cümlenin içine otomatik yerleştirir.")
                 }
             }
             .navigationTitle(draft.existingID == nil ? "Kısayol Ekle" : "Kısayolu Düzenle")
@@ -1656,11 +1734,18 @@ private struct WelcomeOnboardingView: View {
 
                     SetupDetailCardRow(
                         stepNumber: "4",
-                        symbol: "globe",
+                        symbol: "slider.horizontal.3",
                         color: .purple,
-                        title: "Yazarken NumBoard'a Geçin",
-                        instruction: "WhatsApp veya Mesajlar'da klavye açıkken sol alttaki 🌐 Dünya simgesine basılı tutup listeden NumBoard'u seçin."
+                        title: "Yerleşik iOS Klavyesini Kaldırın",
+                        instruction: "Ayarlar → Genel → Klavye → Klavyeler → sağ üstten \"Düzenle\"ye dokunun ve iOS'un yerleşik Türkçe/İngilizce klavyesini silip yalnızca NumBoard ve Emoji bırakın."
                     )
+                }
+
+                Section {
+                    BuiltInKeyboardInfoBox(actionTitle: nil, onAction: nil)
+                        .padding(.vertical, 2)
+                } header: {
+                    Text("Önemli Kurulum Uyarısı")
                 }
 
                 Section {
@@ -1971,8 +2056,8 @@ private struct FullFeaturesGuideSheet: View {
             category: "Otomatik Kısayollar",
             symbol: "bolt.fill",
             color: .green,
-            title: "Kısa Kodla Uzun Metin Açma",
-            detail: "Kısayollar sekmesinden \"@@\", \"/iban\", \"/ev\", \"/tel\" gibi kısa kodlar tanımlayın. Herhangi bir uygulamada bu kodu yazıp boşluk veya ⏎ tuşuna bastığınızda tam metne dönüşür."
+            title: "Kısa Kod ve Dinamik {pano} Şablonları",
+            detail: "Kısayollar sekmesinden \"@@\", \"/iban\", \"/kargo\" gibi kodlar tanımlayın. Metnin içine {pano}, {saat} veya {tarih} eklerseniz son kopyaladığınız kodu veya güncel zamanı cümlenin içine otomatik yerleştirir."
         ),
         GuideEntry(
             category: "Görünüm, Titreşim ve Gizlilik",
@@ -2048,6 +2133,9 @@ private struct FullFeaturesGuideSheet: View {
                             .padding(.vertical, 3)
                         }
                         .buttonStyle(.plain)
+
+                        BuiltInKeyboardInfoBox(actionTitle: nil, onAction: nil)
+                            .padding(.vertical, 4)
                     } header: {
                         Text("Kurulum ve Tanıtım")
                     }
@@ -2081,6 +2169,75 @@ private struct FullFeaturesGuideSheet: View {
 }
 
 // MARK: - Reusable Apple HIG Components
+
+private struct BuiltInKeyboardInfoBox: View {
+    let actionTitle: String?
+    let onAction: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "info.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.orange)
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Karışmaması İçin Yalnızca NumBoard ve Emoji Bırakın")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+
+                    Text("Ayarlar → Genel → Klavye → Klavyeler → Düzenle menüsünden iOS'un kendi yerleşik Türkçe/İngilizce klavyesini silin. Diğer klavyeler açık kalırsa klavye geçişi sürekli döngüye girip karışabilir.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            HStack(spacing: 6) {
+                Label("NumBoard", systemImage: "checkmark.circle.fill")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.green.opacity(0.15), in: Capsule())
+                    .foregroundStyle(.green)
+
+                Label("Emoji", systemImage: "checkmark.circle.fill")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.green.opacity(0.15), in: Capsule())
+                    .foregroundStyle(.green)
+
+                Label("iOS Klavye (Silin)", systemImage: "xmark.circle.fill")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.red.opacity(0.14), in: Capsule())
+                    .foregroundStyle(.red)
+            }
+
+            if let actionTitle, let onAction {
+                Button(action: onAction) {
+                    HStack(spacing: 5) {
+                        Text(actionTitle)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.28), lineWidth: 0.8)
+        )
+    }
+}
 
 private struct AppleIconBadge: View {
     let symbol: String
@@ -2513,6 +2670,18 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.19",
+            build: "Build 18",
+            title: "Kurulum Bilgi Kutusu, {pano} Şablonları & Hızlı Para Birimi (₺)",
+            highlights: [
+                "Kurulum ekranlarına ve Klavyem sekmesine, klavyelerin döngüye girip karışmaması için iOS yerleşik klavyesini silip yalnızca NumBoard + Emoji bırakmayı hatırlatan canlı bilgi kutusu eklendi.",
+                "Kısayollara dinamik {pano}, {saat} ve {tarih} şablon değişkenleri eklendi (ör. '/kargo' → son kopyalanan kodu cümlenin içine otomatik gömer).",
+                "Üst rakam satırında basılı tutarak hızlı sembol ve para birimi yazımı eklendi (0 → ₺, 4 → $, 3 → €, 5 → %).",
+                "Ayarlar sekmesine anlık Canlı Deneme Kutusu ve Tam Erişim kapalıyken şeffaf durum bilgilendirmesi eklendi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.18",
             build: "Build 17",
             title: "Ağır Stres Testi & Uzun Vadeli Performans Paketi",
@@ -2522,7 +2691,7 @@ private struct AppReleaseNote: Identifiable {
                 "Kişisel sözlük 15.000 kelimeye ulaştığında tuş hedefleme hızını 20 kat artıran 2 harfli indeks ve klavye açılışında gereksiz sözlük okumasını atlayan önbellek eklendi.",
                 "Noktalama/emoji bitişik kelimelerin hafızaya sızması, çift parmak + Pano dokunma çakışması ve 3×4 rakam tuş takımındaki TR rozet binmesi giderildi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.17",
@@ -2609,16 +2778,6 @@ private struct AppReleaseNote: Identifiable {
                 "Ayarlar sekmesine canlı Sürüm ve Build numarası göstergesi eklendi.",
                 "Son 10 sürümdeki tüm eklenen ve değişen yenilikleri içeren geçmiş ekranı eklendi.",
                 "Kablosuz OTA kurulum sayfasına Safari tarayıcı uyarısı eklendi."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.09",
-            build: "Build 8",
-            title: "Kesme ve Tırnak İşareti Sonrası Harfe Dönüş",
-            highlights: [
-                "123 ekranından kesme veya tırnak (' / \") konulduğunda (ör. Kader'den, 2026'da) otomatik olarak Türkçe harf klavyesine dönüş eklendi.",
-                "Cümle başında çift tırnak açıldığında ilk harfin büyük başlaması sağlandı."
             ],
             isCurrent: false
         )

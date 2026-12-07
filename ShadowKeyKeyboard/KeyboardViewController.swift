@@ -260,6 +260,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private let selectionFeedback = UISelectionFeedbackGenerator()
 
     private let numberChars = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+    private let numberAlts = ["!", "@", "€", "$", "%", "&", "/", "(", ")", "₺"]
     private let trRow1 = ["q", "w", "e", "r", "t", "y", "u", "ı", "o", "p", "ğ", "ü"]
     private let trRow2 = ["a", "s", "d", "f", "g", "h", "j", "k", "l", "ş", "i"]
     private let trRow3 = ["z", "x", "c", "v", "b", "n", "m", "ö", "ç"]
@@ -958,10 +959,14 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
         switch page {
         case .letters:
+            let showHints = settings.longPressSymbols && settings.showSymbolHints
             for (i, ch) in numberChars.enumerated() {
                 let btn = numberButtons[i]
                 btn.keyValue = ch
                 btn.text = ch
+                btn.secondaryValue = settings.longPressSymbols ? numberAlts[i] : nil
+                btn.showsSecondaryHint = showHints
+                btn.hintColor = palette.textPrimary.withAlphaComponent(0.36)
                 btn.font = .systemFont(ofSize: 17, weight: .medium)
                 styleCharacterKey(btn)
             }
@@ -971,7 +976,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
                 : .systemFont(ofSize: 22, weight: .regular)
             (row1Buttons + row2Buttons + row3CharButtons).forEach { $0.font = letterFont }
 
-            let showHints = settings.longPressSymbols && settings.showSymbolHints
             applyKeyStrings(trRow1, alts: settings.longPressSymbols ? trRow1Alt : nil, showHints: showHints, to: row1Buttons, uppercaseTR: upper)
             applyKeyStrings(trRow2, alts: settings.longPressSymbols ? trRow2Alt : nil, showHints: showHints, to: row2Buttons, uppercaseTR: upper)
             applyKeyStrings(trRow3, alts: settings.longPressSymbols ? trRow3Alt : nil, showHints: showHints, to: row3CharButtons, uppercaseTR: upper)
@@ -996,6 +1000,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
                 let btn = numberButtons[i]
                 btn.keyValue = ch
                 btn.text = ch
+                btn.showsSecondaryHint = false
+                btn.secondaryValue = nil
                 btn.font = .systemFont(ofSize: 18, weight: .medium)
                 styleCharacterKey(btn)
             }
@@ -1016,6 +1022,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
                 let btn = numberButtons[i]
                 btn.keyValue = ch
                 btn.text = ch
+                btn.showsSecondaryHint = false
+                btn.secondaryValue = nil
                 btn.font = .systemFont(ofSize: 18, weight: .regular)
                 styleCharacterKey(btn)
             }
@@ -1055,8 +1063,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
             row1Buttons[1].keyValue = rightAux
             row1Buttons[1].text = rightAux
-            row1Buttons[1].showsSecondaryHint = false
-            row1Buttons[1].secondaryValue = nil
+            row1Buttons[1].showsSecondaryHint = !isPhone
+            row1Buttons[1].secondaryValue = isPhone ? nil : "₺"
+            row1Buttons[1].hintColor = palette.textPrimary.withAlphaComponent(0.36)
             row1Buttons[1].font = .systemFont(ofSize: 22, weight: .medium)
             styleCharacterKey(row1Buttons[1])
 

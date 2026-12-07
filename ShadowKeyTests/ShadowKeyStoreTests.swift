@@ -179,11 +179,16 @@ final class ShadowKeyStoreTests: XCTestCase {
         store.markOTPConsumed("482910")
         XCTAssertNil(store.activeFreshOTP())
 
-        // 3. Text Shortcut Macro preview & auto-expansion
+        // 3. Text Shortcut Macro preview, auto-expansion & dynamic {pano} template
+        store.captureClipboardString("KP-9948210", changeCount: 502)
         store.upsertShortcut(trigger: "@@", expansion: "sahin@ornek.com")
         store.upsertShortcut(trigger: "/iban", expansion: "TR330006100519786457841326")
+        store.upsertShortcut(trigger: "/kargo", expansion: "Takip no: {pano} ({saat})")
         XCTAssertEqual(pred.exactMacroExpansion(beforeInput: "Mail: @@")?.expansion, "sahin@ornek.com")
         XCTAssertTrue(pred.predict(beforeInput: "/ib")[1].insertion.hasPrefix("TR330006"))
+        let kargoExpanded = pred.exactMacroExpansion(beforeInput: "/kargo")?.expansion ?? ""
+        XCTAssertTrue(kargoExpanded.hasPrefix("Takip no: KP-9948210 ("))
+        XCTAssertTrue(pred.predict(beforeInput: "/kar")[1].insertion.hasPrefix("Takip no: KP-9948210 ("))
 
         // 4. Turkish Case Cycling (küçük -> Baş Harf -> BÜYÜK -> küçük)
         let c1 = ShadowKeyText.cycleCase("istanbul üniversitesi")

@@ -502,13 +502,37 @@ public final class TurkishPredictor {
         }
     }
 
+    public func resolveMacroTemplate(_ rawExpansion: String, now: Date = Date()) -> String {
+        guard rawExpansion.contains("{") else { return rawExpansion }
+        var out = rawExpansion
+        if out.range(of: "{pano}", options: .caseInsensitive) != nil {
+            let latestClip = store.loadClips().first?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            out = out.replacingOccurrences(of: "{pano}", with: latestClip, options: .caseInsensitive)
+        }
+        if out.range(of: "{saat}", options: .caseInsensitive) != nil {
+            let tf = DateFormatter()
+            tf.locale = ShadowKeyText.trLocale
+            tf.dateFormat = "HH:mm"
+            out = out.replacingOccurrences(of: "{saat}", with: tf.string(from: now), options: .caseInsensitive)
+        }
+        if out.range(of: "{tarih}", options: .caseInsensitive) != nil {
+            let df = DateFormatter()
+            df.locale = ShadowKeyText.trLocale
+            df.dateFormat = "dd.MM.yyyy"
+            out = out.replacingOccurrences(of: "{tarih}", with: df.string(from: now), options: .caseInsensitive)
+        }
+        return out
+    }
+
     public func exactMacroExpansion(beforeInput: String?) -> (triggerLength: Int, expansion: String)? {
         ensureShortcutsFresh()
         let token = Self.extractTrailingToken(beforeInput)
         guard !token.isEmpty else { return nil }
         let tokenLow = ShadowKeyText.lower(token)
         if let matched = cachedShortcuts.first(where: { ShadowKeyText.lower($0.trigger) == tokenLow }) {
-            return (token.count, matched.expansion)
+            let resolved = resolveMacroTemplate(matched.expansion).trimmingCharacters(in: .whitespaces)
+            guard !resolved.isEmpty else { return nil }
+            return (token.count, resolved)
         }
         if let builtIn = Self.builtInDynamicMacros(now: Date()).first(where: { $0.trigger == tokenLow || $0.altTrigger == tokenLow }) {
             return (token.count, builtIn.expansion)
@@ -530,13 +554,15 @@ public final class TurkishPredictor {
                     return trigLow == tokenLow || (tokenLow.count >= 2 && trigLow.hasPrefix(tokenLow)) || (trigLow.hasPrefix("/") && trigLow.hasPrefix(tokenLow))
                 }
                 if let topMacro = matchingShortcuts.first {
-                    let preview = Self.compactMacroPreview(topMacro.expansion)
+                    let topResolved = resolveMacroTemplate(topMacro.expansion)
+                    let preview = Self.compactMacroPreview(topResolved)
                     let secondMacro = matchingShortcuts.count > 1 ? matchingShortcuts[1] : nil
-                    let rightDisplay = secondMacro.map { Self.compactMacroPreview($0.expansion) } ?? ""
-                    let rightInsertion = secondMacro.map { $0.expansion + " " } ?? ""
+                    let secondResolved = secondMacro.map { resolveMacroTemplate($0.expansion) }
+                    let rightDisplay = secondResolved.map { Self.compactMacroPreview($0) } ?? ""
+                    let rightInsertion = secondResolved.map { $0 + " " } ?? ""
                     return [
                         PredictionSlot(display: "\"\(trailingToken)\"", insertion: " ", replaceCount: 0, isLiteralKeep: true),
-                        PredictionSlot(display: "⚡ \(preview)", insertion: topMacro.expansion + " ", replaceCount: trailingToken.count, isPrimary: true),
+                        PredictionSlot(display: "⚡ \(preview)", insertion: topResolved + " ", replaceCount: trailingToken.count, isPrimary: true),
                         PredictionSlot(display: rightDisplay, insertion: rightInsertion, replaceCount: secondMacro == nil ? 0 : trailingToken.count)
                     ]
                 }

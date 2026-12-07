@@ -266,9 +266,13 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
         visibleItems = showPinnedOnly ? allItems.filter(\.isPinned) : allItems
         emptyLabel.isHidden = !visibleItems.isEmpty
         if visibleItems.isEmpty {
-            emptyLabel.text = showPinnedOnly
-                ? "Sabitlenmiş metin yok.\nNumBoard uygulamasından veya 'Sabitle' ile IBAN/adres ekleyebilirsin."
-                : "Pano geçmişi boş.\nKopyaladığın metinler burada listelenir."
+            if !hasFullAccessFlag {
+                emptyLabel.text = "Tam Erişim kapalıyken sistem panosu okunamaz.\n277 bin kelimelik Türkçe sözlük, kaydırma ve hesaplama tam kapasite aktiftir."
+            } else {
+                emptyLabel.text = showPinnedOnly
+                    ? "Sabitlenmiş metin yok.\nNumBoard uygulamasından veya 'Sabitle' ile IBAN/adres ekleyebilirsin."
+                    : "Pano geçmişi boş.\nKopyaladığın metinler burada listelenir."
+            }
         }
         let canClear = allItems.contains(where: { !$0.isPinned })
         clearControl.isEnabled = canClear
