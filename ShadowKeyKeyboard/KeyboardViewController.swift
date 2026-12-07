@@ -38,41 +38,45 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             let resolved: KeyboardTheme = (theme == .iosAuto) ? (systemDark ? .iosDark : .iosLight) : theme
             switch resolved {
             case .iosDark, .iosAuto:
-                // alpha=0.02 keeps 100% identical Liquid Glass look while preventing iOS BackBoardd from dropping touches in inter-key gaps!
+                // Use native Liquid Glass platter when host iPhone is also in Dark Mode; otherwise draw rounded RGB(47,47,48) backdrop so white text never sits on a light host platter
+                let useNativeGlass = systemDark
                 return Palette(
                     isLight: false,
-                    usesSystemGlassPlatter: true,
-                    canvas: UIColor(white: 0.18, alpha: 0.02),
-                    drawerBackground: UIColor(white: 0.14, alpha: 0.96),
-                    keyNormal: UIColor(white: 1.0, alpha: 0.205),
-                    keyPressed: UIColor(white: 1.0, alpha: 0.36),
-                    keySpecial: UIColor(white: 1.0, alpha: 0.205),
+                    usesSystemGlassPlatter: useNativeGlass,
+                    canvas: useNativeGlass ? .clear : UIColor(red: 0.184, green: 0.184, blue: 0.190, alpha: 1.0),
+                    drawerBackground: UIColor(red: 0.145, green: 0.145, blue: 0.152, alpha: 0.97),
+                    keyNormal: useNativeGlass ? UIColor(white: 1.0, alpha: 0.21) : UIColor(white: 0.348, alpha: 1.0),
+                    keyPressed: useNativeGlass ? UIColor(white: 1.0, alpha: 0.38) : UIColor(white: 0.47, alpha: 1.0),
+                    keySpecial: useNativeGlass ? UIColor(white: 1.0, alpha: 0.21) : UIColor(white: 0.348, alpha: 1.0),
                     keyBorderWidth: 0,
                     keyBorderColor: UIColor.clear.cgColor,
                     keyShadowOpacity: 0,
                     textPrimary: .white,
-                    textSecondary: UIColor(white: 1.0, alpha: 0.65),
-                    dividerColor: UIColor(white: 1.0, alpha: 0.12),
+                    textSecondary: UIColor(white: 1.0, alpha: 0.64),
+                    dividerColor: UIColor(white: 1.0, alpha: 0.15),
                     pillBackground: UIColor(white: 1.0, alpha: 0.16),
                     pillHighlighted: UIColor(white: 1.0, alpha: 0.30),
                     actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
                 )
             case .iosLight:
-                // alpha=0.02 keeps 100% identical Liquid Glass look while preventing iOS BackBoardd from dropping touches in inter-key gaps!
+                // Only use transparent system platter when host iPhone is actually in Light Mode; when previewing Light inside Dark Mode, provide authentic #D4D6DB light backdrop + #AEB3BE special keys
+                let useNativeGlass = !systemDark
                 return Palette(
                     isLight: true,
-                    usesSystemGlassPlatter: true,
-                    canvas: UIColor(white: 0.85, alpha: 0.02),
-                    drawerBackground: UIColor(white: 0.93, alpha: 0.97),
-                    keyNormal: UIColor(white: 1.0, alpha: 0.88),
-                    keyPressed: UIColor(white: 0.82, alpha: 0.92),
-                    keySpecial: UIColor(white: 0.72, alpha: 0.55),
+                    usesSystemGlassPlatter: useNativeGlass,
+                    canvas: useNativeGlass ? .clear : UIColor(red: 0.831, green: 0.839, blue: 0.859, alpha: 1.0),
+                    drawerBackground: UIColor(red: 0.918, green: 0.922, blue: 0.937, alpha: 0.98),
+                    keyNormal: useNativeGlass ? UIColor(white: 1.0, alpha: 0.92) : .white,
+                    keyPressed: UIColor(red: 0.78, green: 0.80, blue: 0.84, alpha: 1.0),
+                    keySpecial: useNativeGlass
+                        ? UIColor(red: 0.682, green: 0.702, blue: 0.745, alpha: 0.76)
+                        : UIColor(red: 0.682, green: 0.702, blue: 0.745, alpha: 1.0),
                     keyBorderWidth: 0,
                     keyBorderColor: UIColor.clear.cgColor,
-                    keyShadowOpacity: 0.14,
+                    keyShadowOpacity: 0.18,
                     textPrimary: .black,
-                    textSecondary: UIColor(white: 0.0, alpha: 0.58),
-                    dividerColor: UIColor(white: 0.0, alpha: 0.12),
+                    textSecondary: UIColor(white: 0.0, alpha: 0.56),
+                    dividerColor: UIColor(white: 0.0, alpha: 0.14),
                     pillBackground: UIColor(white: 0.0, alpha: 0.08),
                     pillHighlighted: UIColor(white: 0.0, alpha: 0.18),
                     actionBlue: UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1)
@@ -99,37 +103,37 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             case .minimalOLED:
                 return Palette(
                     isLight: false,
-                    usesSystemGlassPlatter: false,
+                    usesSystemGlassPlatter: systemDark,
                     canvas: .black,
-                    drawerBackground: .black,
-                    keyNormal: .black,
-                    keyPressed: UIColor(white: 0.18, alpha: 1),
-                    keySpecial: .black,
+                    drawerBackground: systemDark ? UIColor(white: 0.10, alpha: 0.96) : .black,
+                    keyNormal: .clear,
+                    keyPressed: UIColor(white: 1.0, alpha: 0.18),
+                    keySpecial: .clear,
                     keyBorderWidth: 0,
                     keyBorderColor: UIColor.clear.cgColor,
                     keyShadowOpacity: 0,
                     textPrimary: UIColor(white: 0.96, alpha: 1),
-                    textSecondary: UIColor(white: 0.60, alpha: 1),
-                    dividerColor: UIColor(white: 0.15, alpha: 1),
-                    pillBackground: UIColor(white: 0.10, alpha: 1),
-                    pillHighlighted: UIColor(white: 0.22, alpha: 1),
-                    actionBlue: UIColor(white: 0.20, alpha: 1)
+                    textSecondary: UIColor(white: 0.62, alpha: 1),
+                    dividerColor: UIColor(white: 1.0, alpha: 0.14),
+                    pillBackground: UIColor(white: 1.0, alpha: 0.12),
+                    pillHighlighted: UIColor(white: 1.0, alpha: 0.22),
+                    actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
                 )
             case .softGraphite:
                 return Palette(
                     isLight: false,
-                    usesSystemGlassPlatter: false,
-                    canvas: UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1),
-                    drawerBackground: UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1),
-                    keyNormal: UIColor(white: 0.22, alpha: 1),
-                    keyPressed: UIColor(white: 0.34, alpha: 1),
-                    keySpecial: UIColor(white: 0.22, alpha: 1),
+                    usesSystemGlassPlatter: systemDark,
+                    canvas: UIColor(red: 0.11, green: 0.11, blue: 0.125, alpha: 1),
+                    drawerBackground: UIColor(red: 0.11, green: 0.11, blue: 0.125, alpha: 0.97),
+                    keyNormal: systemDark ? UIColor(white: 0.07, alpha: 0.56) : UIColor(white: 0.21, alpha: 1),
+                    keyPressed: systemDark ? UIColor(white: 1.0, alpha: 0.26) : UIColor(white: 0.34, alpha: 1),
+                    keySpecial: systemDark ? UIColor(white: 0.07, alpha: 0.56) : UIColor(white: 0.21, alpha: 1),
                     keyBorderWidth: 0,
                     keyBorderColor: UIColor.clear.cgColor,
                     keyShadowOpacity: 0,
                     textPrimary: .white,
                     textSecondary: UIColor(white: 0.70, alpha: 1),
-                    dividerColor: UIColor(white: 0.24, alpha: 1),
+                    dividerColor: UIColor(white: 1.0, alpha: 0.15),
                     pillBackground: UIColor(white: 0.18, alpha: 1),
                     pillHighlighted: UIColor(white: 0.30, alpha: 1),
                     actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
@@ -172,6 +176,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private let oneHandSwapControl = PillActionControl()
 
     private let canvasView = PassthroughTopView()
+    private let platterBackdropView = UIView()
     private var canvasHeightConstraint: NSLayoutConstraint?
 
     // Top Bar: [ Pano | Dismiss Keyboard | Prediction 1 | Prediction 2 ]
@@ -320,12 +325,10 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
 
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
-            if self.settings.theme == .iosAuto {
-                self.palette = Palette.make(for: self.settings.theme, systemDark: self.isSystemDarkAppearance)
-                self.refreshAllKeysAndTheme()
-                if self.isShowingClipboard {
-                    self.clipboardPanel.reload(hasFullAccess: self.hasFullAccess, background: self.palette.drawerBackground, isLight: self.palette.isLight)
-                }
+            self.palette = Palette.make(for: self.settings.theme, systemDark: self.isSystemDarkAppearance)
+            self.refreshAllKeysAndTheme()
+            if self.isShowingClipboard {
+                self.clipboardPanel.reload(hasFullAccess: self.hasFullAccess, background: self.palette.drawerBackground, isLight: self.palette.isLight)
             }
         }
 
@@ -483,6 +486,11 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         canvasView.isMultipleTouchEnabled = true
         canvasView.clipsToBounds = false
         hostView.addSubview(canvasView)
+
+        platterBackdropView.isUserInteractionEnabled = false
+        platterBackdropView.layer.cornerRadius = 22
+        platterBackdropView.layer.cornerCurve = .continuous
+        canvasView.addSubview(platterBackdropView)
 
         let hc = canvasView.heightAnchor.constraint(equalToConstant: desiredTotalHeight())
         hc.priority = UILayoutPriority(999)
@@ -710,6 +718,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         guard w > 40, hostH > 40 else { return }
 
         let effectiveH = min(hostH, 355)
+        platterBackdropView.frame = CGRect(x: 3, y: 2, width: max(0, w - 6), height: max(0, effectiveH - 3))
         let isLandscape = w > 500
         let barH = activeTopBarHeight(forWidth: w)
 
@@ -1000,17 +1009,17 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     private func refreshAllKeysAndTheme() {
         if let hostView = view {
-            hostView.isOpaque = !palette.usesSystemGlassPlatter
-            hostView.backgroundColor = palette.canvas
-            for sub in hostView.subviews where sub !== canvasView {
-                sub.isHidden = !palette.usesSystemGlassPlatter
-            }
+            hostView.isOpaque = false
+            hostView.backgroundColor = .clear
         }
 
-        canvasView.isOpaque = !palette.usesSystemGlassPlatter
-        canvasView.backgroundColor = palette.canvas
-        topBar.backgroundColor = palette.canvas
-        keyGridContainer.backgroundColor = palette.canvas
+        canvasView.isOpaque = false
+        canvasView.backgroundColor = .clear
+        platterBackdropView.isHidden = palette.usesSystemGlassPlatter
+        platterBackdropView.backgroundColor = palette.usesSystemGlassPlatter ? .clear : palette.canvas
+        topBar.backgroundColor = .clear
+        // Tiny alpha=0.015 keeps 100% seamless glass look while preventing iOS BackBoardd from dropping inter-key gap touches
+        keyGridContainer.backgroundColor = UIColor(white: 0.5, alpha: 0.015)
 
         divider0.backgroundColor = palette.dividerColor
         divider1.backgroundColor = palette.dividerColor
@@ -1406,13 +1415,13 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             returnButton.backgroundColor = palette.actionBlue
             returnButton.foregroundColor = .white
         } else {
-            // Exact 1:1 iOS 27 default Return key: same pill fill + subtle return arrow icon
+            // Exact 1:1 iOS 27 default Return key: same pill fill + crisp return arrow icon
             returnButton.text = nil
             returnButton.setSymbol("return", pointSize: 18, weight: .medium)
             returnButton.normalColor = palette.keySpecial
             returnButton.pressedColor = palette.keyPressed
             returnButton.backgroundColor = palette.keySpecial
-            returnButton.foregroundColor = palette.textPrimary.withAlphaComponent(0.62)
+            returnButton.foregroundColor = palette.textPrimary.withAlphaComponent(0.86)
         }
         returnButton.layer.borderWidth = palette.keyBorderWidth
         returnButton.layer.borderColor = palette.keyBorderColor

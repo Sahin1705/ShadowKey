@@ -131,7 +131,7 @@ public struct ShadowKeySettings: Codable, Equatable, Sendable {
     public var showSymbolHints: Bool = false
     public var showSpacebarLabel: Bool = true
     public var oneHandedMode: OneHandedMode = .off
-    public var theme: KeyboardTheme = .pureOLED
+    public var theme: KeyboardTheme = .iosAuto
     public var heightPreset: HeightPreset = .standard
     public var heightOffset: Double = 0
     public var cursorSpeed: CursorSpeed = .balanced
@@ -154,7 +154,7 @@ public struct ShadowKeySettings: Codable, Equatable, Sendable {
         showSymbolHints = try c.decodeIfPresent(Bool.self, forKey: .showSymbolHints) ?? false
         showSpacebarLabel = try c.decodeIfPresent(Bool.self, forKey: .showSpacebarLabel) ?? true
         oneHandedMode = try c.decodeIfPresent(OneHandedMode.self, forKey: .oneHandedMode) ?? .off
-        theme = try c.decodeIfPresent(KeyboardTheme.self, forKey: .theme) ?? .pureOLED
+        theme = try c.decodeIfPresent(KeyboardTheme.self, forKey: .theme) ?? .iosAuto
         heightPreset = try c.decodeIfPresent(HeightPreset.self, forKey: .heightPreset) ?? .standard
         heightOffset = try c.decodeIfPresent(Double.self, forKey: .heightOffset) ?? 0
         cursorSpeed = try c.decodeIfPresent(CursorSpeed.self, forKey: .cursorSpeed) ?? .balanced

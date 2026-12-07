@@ -1289,8 +1289,8 @@ struct TypingPreferencesTab: View {
     @State private var showingBackupImporter = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.22"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "21"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.23"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "22"
         return "v\(ver) (Build \(build))"
     }
 
@@ -2846,7 +2846,7 @@ private struct ThemeCardSpec: Identifiable {
             theme: .iosLight,
             shortTitle: "iOS Açık",
             subtitle: "Ferah Beyaz",
-            canvasBg: Color(white: 0.86),
+            canvasBg: Color(red: 0.831, green: 0.839, blue: 0.859),
             keyBg: .white,
             keyText: .black,
             isSplitAuto: false
@@ -2855,8 +2855,8 @@ private struct ThemeCardSpec: Identifiable {
             theme: .iosDark,
             shortTitle: "iOS Koyu",
             subtitle: "Klasik Koyu",
-            canvasBg: Color(white: 0.17),
-            keyBg: Color(white: 0.34),
+            canvasBg: Color(red: 0.184, green: 0.184, blue: 0.190),
+            keyBg: Color(white: 0.348),
             keyText: .white,
             isSplitAuto: false
         ),
@@ -3003,6 +3003,17 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.23",
+            build: "Build 22",
+            title: "1:1 Yerleşik iOS 27 Renk Kalibrasyonu & Yuvarlak Kapsül Uyumu",
+            highlights: [
+                "Telefon Koyu moddayken 'iOS Açık' seçildiğinde arka planın koyu kalıp üst şerit yazılarının okunmamasına ve özel tuşların koyu grileşmesine yol açan renk hatası giderildi (#D4D6DB zemin, #FFFFFF harfler, #AEB3BE özel tuşlar).",
+                "iOS Koyu ve Otomatik temalar gerçek iOS 27 Liquid Glass piksel değerlerine (RGB 47 zemin, RGB 89 tuşlar ve net ⏎ ikonu) birebir kalibre edildi.",
+                "Saf Siyah ve özel temaların yuvarlak iOS 27 klavye kapsülünün dışına keskin dikdörtgen köşe taşırması 22pt yuvarlatılmış iç katman ile giderildi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.22",
             build: "Build 21",
             title: "Boşlukta NumBoard İmzası & Kurulum İpucu Düzeltmesi",
@@ -3010,7 +3021,7 @@ private struct AppReleaseNote: Identifiable {
                 "Boşluk tuşunun ortasına zarif, silik 'NumBoard' imzası eklendi; Ayarlar ve Kabin içinden tek dokunuşla canlı açılıp kapatılabilir.",
                 "iOS'un şifre alanları için arka planda tuttuğu gizli sistem klavyesi nedeniyle yerleşik klavye silinmiş olsa bile çıkan yanlış uyarı kaldırıldı; kurulum notu sakin bilgi kartına ve gizlenebilir yapıya geçirildi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.21",
@@ -3097,19 +3108,6 @@ private struct AppReleaseNote: Identifiable {
             highlights: [
                 "İlk açılışta gizli Emoji panelinin boş diziye erişmesi nedeniyle klavyenin devreye girmemesine yol açan hata giderildi.",
                 "iOS eklenti çökme sayacını sıfırlamak için yeni derleme kimliği tanımlandı; toplam klavye RAM izi 20 MB seviyesinde doğrulandı."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.13",
-            build: "Build 12",
-            title: "6 Yeni Akıllı Yardımcı: Geri Alma, Hesaplama, Emoji & Yedekleme",
-            highlights: [
-                "Otomatik düzeltmeyi tek ⌫ Sil dokunuşuyla ilk yazılan haline geri alma ve kelimeyi otomatik öğrenme eklendi.",
-                "81 il, ülke ve özel isimler için otomatik kesme işareti ayırıcı (istanbula → İstanbul'a) ve satır içi anında hesap makinesi (450+320= → 770) eklendi.",
-                "Üst bara dahili hızlı 😊 Emoji çekmecesi ve Türkçe kelimeye göre emoji önerisi eklendi.",
-                "E-posta/URL kutularına @, / ve .com kısayolları; telefon ve tutar kutularına büyük 3×4 Rakam Tuş Takımı eklendi.",
-                "Seçili metni tırnak/parantez içine alma ve Ayarlar'a tam .json Yedekleme / Geri Yükleme eklendi."
             ],
             isCurrent: false
         )
