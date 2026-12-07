@@ -194,6 +194,80 @@ final class ShadowKeyStoreTests: XCTestCase {
         XCTAssertEqual(c3, "istanbul üniversitesi")
     }
 
+    func testHeavyStressRegressionCalculatorSaturationAndGuards() {
+        // 1. Turkish thousands dot vs decimal dot calculator regressions
+        XCTAssertEqual(TurkishPredictor.evaluateMathToken("1.000+2.000=")?.formatted, "3.000")
+        XCTAssertEqual(TurkishPredictor.evaluateMathToken("15.000+25.000=")?.formatted, "40.000")
+        XCTAssertEqual(TurkishPredictor.evaluateMathToken("1.250.000/2=")?.formatted, "625.000")
+        XCTAssertEqual(TurkishPredictor.evaluateMathToken("1.250,50+749,50=")?.formatted, "2.000")
+        XCTAssertEqual(TurkishPredictor.evaluateMathToken("1450*1.20=")?.formatted, "1.740")
+        XCTAssertEqual(TurkishPredictor.evaluateMathToken("0.125*8=")?.formatted, "1")
+
+        // 2. Strict learnable word filter (blocks punctuation, emoji, dangling apostrophe, recovery chip)
+        XCTAssertTrue(TurkishPredictor.isValidLearnableWord("İstanbul'a"))
+        XCTAssertFalse(TurkishPredictor.isValidLearnableWord("nasılsın?"))
+        XCTAssertFalse(TurkishPredictor.isValidLearnableWord("kalp❤️"))
+        XCTAssertFalse(TurkishPredictor.isValidLearnableWord("↩ Geri Getir"))
+        XCTAssertFalse(TurkishPredictor.isValidLearnableWord("Kader'"))
+
+        // 3. 15,000-word personal saturation + stamp-cached warm reload speed
+        let suiteName = "test.saturation.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ShadowKeyStore(defaults: defaults)
+        var seeded = LearnedMemory()
+        let alphabet = Array("abcçdefgğhıijklmnoöprsştuüvyz")
+        outer: for c0 in alphabet {
+            for c1 in alphabet {
+                for c2 in alphabet {
+                    seeded.unigrams["\(c0)\(c1)\(c2)kelime"] = 2
+                    if seeded.unigrams.count >= 14_500 { break outer }
+                }
+            }
+        }
+        let encodedSeed = try! JSONEncoder().encode(seeded)
+        store.saveLearnedData(encodedSeed)
+        XCTAssertGreaterThan(store.currentLearnedStamp(), 0)
+
+        let reloaded = TurkishPredictor(store: store)
+        reloaded.recordWord("selözelkelime", previousWord: "merhaba", boost: 4)
+        reloaded.flushIfNeeded(force: true)
+        XCTAssertEqual(reloaded.personalUnigramsSnapshot.count, 14_501)
+        XCTAssertEqual(reloaded.predict(beforeInput: "selöze")[1].display, "selözelkelime")
+
+        let emptyPredictor = TurkishPredictor(store: ShadowKeyStore(defaults: UserDefaults(suiteName: "test.empty.\(UUID().uuidString)")!))
+        let probeLetters = ["a", "e", "i", "m", "n"]
+        let b0 = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<200 {
+            for ch in probeLetters {
+                _ = emptyPredictor.nextLetterLogBoost(beforeInput: "sel", candidateLower: ch)
+            }
+        }
+        let baselinePerTapMs = ((CFAbsoluteTimeGetCurrent() - b0) * 1000.0) / 200.0
+
+        let t0 = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<200 {
+            for ch in probeLetters {
+                _ = reloaded.nextLetterLogBoost(beforeInput: "sel", candidateLower: ch)
+            }
+        }
+        let perTapMs = ((CFAbsoluteTimeGetCurrent() - t0) * 1000.0) / 200.0
+        XCTAssertLessThan(perTapMs - baselinePerTapMs, 0.35, "15k personal bucket index must add near-zero overhead over 0-word baseline")
+        XCTAssertLessThan(perTapMs, 2.50)
+
+        let r0 = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<200 {
+            reloaded.reloadMemory()
+        }
+        let warmReloadTotalMs = (CFAbsoluteTimeGetCurrent() - r0) * 1000.0
+        XCTAssertLessThan(warmReloadTotalMs, 30.0, "200 warm reloadMemory() calls must skip JSON decode via stamp")
+
+        store.resetLearnedWords()
+        reloaded.reloadMemory()
+        XCTAssertEqual(reloaded.personalUnigramsSnapshot.count, 0)
+    }
+
     @MainActor
     func testKeyboardExtensionColdLaunchAndMemoryFootprint() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)

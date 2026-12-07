@@ -1147,6 +1147,25 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         slot1Control.configureIcon(systemName: "doc.on.clipboard", color: palette.textPrimary.withAlphaComponent(0.82), pointSize: 16.5, weight: .medium)
         slot1Control.isEnabled = true
 
+        if textDocumentProxy.isSecureTextEntry == true {
+            lastDeletedRecovery = nil
+            pendingSwipeAlternates = nil
+            let otpOnly = predictor.predict(beforeInput: "").first(where: { $0.consumedOTP != nil })
+            activeSlots = []
+            middlePredictionSlot = otpOnly
+            rightPredictionSlot = nil
+            if let otpOnly {
+                slot2Control.configure(text: otpOnly.display, color: palette.textPrimary, weight: .medium)
+                slot2Control.isEnabled = true
+            } else {
+                slot2Control.configure(text: "", color: palette.textSecondary, weight: .regular)
+                slot2Control.isEnabled = false
+            }
+            slot3PanoControl.configure(text: "", color: palette.textSecondary, weight: .regular)
+            slot3PanoControl.isEnabled = false
+            return
+        }
+
         if settings.predictiveText {
             let slots = pendingSwipeAlternates ?? predictor.predict(beforeInput: currentBeforeContext())
             activeSlots = slots
@@ -1414,6 +1433,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     @objc private func handleContextQuickKeyTap(_ sender: KeyControl) {
+        commitAllPendingCharacterTouches()
         guard let val = sender.keyValue, !val.isEmpty else { return }
         lastAutoCorrection = nil
         insertCharacterFast(val)
@@ -1423,6 +1443,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         guard gesture.state == .began,
               let alt = contextRightButton.secondaryValue,
               !alt.isEmpty else { return }
+        commitAllPendingCharacterTouches()
         contextRightButton.setPressed(false)
         triggerHaptic()
         playClickIfEnabled()
@@ -1480,15 +1501,23 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         return (found, bestIsLetter)
     }
 
+    private var shouldLearnPersonalWords: Bool {
+        if textDocumentProxy.isSecureTextEntry == true { return false }
+        if let autocorr = textDocumentProxy.autocorrectionType, autocorr == .no { return false }
+        if let kbType = textDocumentProxy.keyboardType,
+           [.emailAddress, .URL, .webSearch, .twitter, .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad].contains(kbType) {
+            return false
+        }
+        return true
+    }
+
+    private var shouldAutoCorrectOnSpace: Bool {
+        settings.predictiveText && settings.autoCorrectOnSpace && shouldLearnPersonalWords
+    }
+
     /// iPhone-style Dynamic Hitbox Disambiguator: keeps dead-center taps 100% literal, while expanding probable next-letter hit zones across ambiguous key borders
     private func resolveSmartLetterKey(at point: CGPoint, geometricHit: KeyControl) -> KeyControl {
-        guard settings.smartKeyHitbox, page == .letters else { return geometricHit }
-        if textDocumentProxy.isSecureTextEntry == true { return geometricHit }
-        if let autocorr = textDocumentProxy.autocorrectionType, autocorr == .no { return geometricHit }
-        if let kbType = textDocumentProxy.keyboardType,
-           [.emailAddress, .URL, .webSearch, .twitter].contains(kbType) {
-            return geometricHit
-        }
+        guard settings.smartKeyHitbox, page == .letters, shouldLearnPersonalWords else { return geometricHit }
 
         // Compensate for natural +2.2pt downward human thumb tap offset
         let adjustedY = point.y - 2.2
@@ -1649,6 +1678,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             let minDisplacement = max(26.0, min(50.0, currentKeyPitch * 1.02))
             let touchDuration = touch.timestamp - entry.startTime
             if settings.swipeTyping,
+               textDocumentProxy.isSecureTextEntry != true,
                page == .letters,
                entry.startedOnLetterRow,
                !multiTouchInCurrentBurst,
@@ -1729,6 +1759,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     private func cancelAllCharTouches() {
+        stopLongPressTimer()
+        isLongPressSymbolActive = false
         for (_, entry) in trackedCharTouches {
             entry.button.setPressed(false)
         }
@@ -1737,7 +1769,10 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         multiTouchInCurrentBurst = false
         isGlideActive = false
         glideTouchID = nil
+        glideOriginButton = nil
         glidePoints.removeAll()
+        swipeTrailView.clearImmediately()
+        keyCallout.hide()
         springSlideHoveredKey?.setPressed(false)
         springSlideHoveredKey = nil
         isModeSpringSlideActive = false
@@ -1747,6 +1782,13 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     private func commitAllPendingCharacterTouches() {
+        if isGlideActive {
+            isGlideActive = false
+            glideTouchID = nil
+            glideOriginButton = nil
+            glidePoints.removeAll(keepingCapacity: true)
+            swipeTrailView.clearImmediately()
+        }
         guard !charTouchOrder.isEmpty else { return }
         let ids = charTouchOrder
         charTouchOrder.removeAll()
@@ -2119,6 +2161,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     @objc private func handleReturnTap() {
+        commitAllPendingCharacterTouches()
         pendingSwipeAlternates = nil
         lastCommittedSwipeWord = nil
         lastAutoCorrection = nil
@@ -2135,7 +2178,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             textDocumentProxy.insertText(inserted)
             simulated = String(rawBefore.dropLast(min(rawBefore.count, macro.triggerLength))) + inserted
         } else {
-            predictor.recordCompletedBeforeSpace(before)
+            if shouldLearnPersonalWords {
+                predictor.recordCompletedBeforeSpace(before)
+            }
             textDocumentProxy.insertText("\n")
             simulated = rawBefore + "\n"
         }
@@ -2194,6 +2239,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     private func applyPrediction(_ slot: PredictionSlot) {
         guard !slot.display.isEmpty else { return }
+        cancelAllCharTouches()
         pendingSwipeAlternates = nil
         lastCommittedSwipeWord = nil
         lastAutoCorrection = nil
@@ -2223,15 +2269,19 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         if slot.isLiteralKeep {
             textDocumentProxy.insertText(slot.insertion)
             simulated = rawBefore + slot.insertion
-            predictor.recordWord(parsed.currentPrefix, previousWord: parsed.previousWord, boost: 2, teachSystemChecker: true)
+            if shouldLearnPersonalWords {
+                predictor.recordWord(parsed.currentPrefix, previousWord: parsed.previousWord, boost: 2, teachSystemChecker: true)
+            }
         } else {
             for _ in 0..<slot.replaceCount {
                 textDocumentProxy.deleteBackward()
             }
             textDocumentProxy.insertText(slot.insertion)
             simulated = String(rawBefore.dropLast(min(rawBefore.count, slot.replaceCount))) + slot.insertion
-            let cleanWord = slot.insertion.trimmingCharacters(in: .whitespacesAndNewlines)
-            predictor.recordWord(cleanWord, previousWord: parsed.previousWord, boost: 1)
+            if shouldLearnPersonalWords && slot.display != "↩ Geri Getir" {
+                let cleanWord = slot.insertion.trimmingCharacters(in: .whitespacesAndNewlines)
+                predictor.recordWord(cleanWord, previousWord: parsed.previousWord, boost: 1)
+            }
         }
         recordSimulatedContext(simulated)
 
@@ -2297,7 +2347,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             simulatedAfter = String(before.dropLast()) + ". "
             didJustInsertDoubleSpacePeriod = true
             lastSpaceTapTime = 0
-        } else if settings.predictiveText && settings.autoCorrectOnSpace,
+        } else if shouldAutoCorrectOnSpace,
                   let primary = middlePredictionSlot,
                   primary.replaceCount >= 2 {
             let parsed = TurkishPredictor.parseContext(beforeContext)
@@ -2317,12 +2367,16 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             } else {
                 lastAutoCorrection = nil
             }
-            predictor.recordWord(cleanWord, previousWord: parsed.previousWord)
+            if shouldLearnPersonalWords {
+                predictor.recordWord(cleanWord, previousWord: parsed.previousWord)
+            }
             didJustInsertDoubleSpacePeriod = false
             lastSpaceTapTime = now
         } else {
             lastAutoCorrection = nil
-            predictor.recordCompletedBeforeSpace(beforeContext)
+            if shouldLearnPersonalWords {
+                predictor.recordCompletedBeforeSpace(beforeContext)
+            }
             textDocumentProxy.insertText(" ")
             simulatedAfter = rawBefore + " "
             didJustInsertDoubleSpacePeriod = false
@@ -2414,7 +2468,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     private func exitTrackpadVisuals() {
-        spaceCornerBadge.isHidden = false
+        spaceCornerBadge.isHidden = (page == .numberPad)
         UIView.animate(withDuration: 0.14) {
             for sub in self.keyGridContainer.subviews {
                 sub.alpha = 1.0
@@ -2453,7 +2507,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             textDocumentProxy.insertText(undo.originalTyped)
             let restoredContext = String(before.dropLast(undo.insertedReplacement.count)) + undo.originalTyped
             recordSimulatedContext(restoredContext)
-            predictor.recordWord(undo.originalTyped, previousWord: undo.previousWord, boost: 3, teachSystemChecker: true)
+            if shouldLearnPersonalWords {
+                predictor.recordWord(undo.originalTyped, previousWord: undo.previousWord, boost: 3, teachSystemChecker: true)
+            }
             updateAutoShiftState(overrideContext: restoredContext)
             refreshPredictionsBar()
             return
@@ -2512,7 +2568,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             currentDeleteBurstBuffer = ""
             currentDeleteBurstWasScrubOrHold = false
         }
-        guard currentDeleteBurstWasScrubOrHold else { return }
+        guard currentDeleteBurstWasScrubOrHold,
+              textDocumentProxy.isSecureTextEntry != true else { return }
         let trimmed = currentDeleteBurstBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 2 else { return }
         let recoverable = String(currentDeleteBurstBuffer.suffix(400))
@@ -2694,6 +2751,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     private func setClipboardVisible(_ visible: Bool) {
+        if visible {
+            cancelAllCharTouches()
+        }
         isShowingClipboard = visible
         if visible {
             syncClipboardIfNeeded()
@@ -2757,8 +2817,10 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         let simulated = (before ?? "") + (needsLeadingSpace ? " " : "") + winner
         recordSimulatedContext(simulated)
 
-        let parsedPrev = TurkishPredictor.parseContext(before).previousWord
-        predictor.recordWord(winner, previousWord: parsedPrev, boost: 1)
+        if shouldLearnPersonalWords {
+            let parsedPrev = TurkishPredictor.parseContext(before).previousWord
+            predictor.recordWord(winner, previousWord: parsedPrev, boost: 1)
+        }
 
         if shiftMode == .shifted {
             shiftMode = .lower

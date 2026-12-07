@@ -932,8 +932,8 @@ struct TypingPreferencesTab: View {
     @State private var showingBackupImporter = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.17"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "16"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.18"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "17"
         return "v\(ver) (Build \(build))"
     }
 
@@ -2513,6 +2513,18 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.18",
+            build: "Build 17",
+            title: "Ağır Stres Testi & Uzun Vadeli Performans Paketi",
+            highlights: [
+                "Satır içi hesap makinesinde Türkçe binlik nokta ayracı düzeltildi (1.000+2.000= artık 3 yerine doğru şekilde 3.000 üretir; 1450*1.20= ondalık desteği korundu).",
+                "Şifre, e-posta, URL ve otomatik düzeltmesi kapalı kutularda kişisel kelime öğrenimi, boşlukla otomatik düzeltme ve silinen şifre kurtarma tamamen engellendi.",
+                "Kişisel sözlük 15.000 kelimeye ulaştığında tuş hedefleme hızını 20 kat artıran 2 harfli indeks ve klavye açılışında gereksiz sözlük okumasını atlayan önbellek eklendi.",
+                "Noktalama/emoji bitişik kelimelerin hafızaya sızması, çift parmak + Pano dokunma çakışması ve 3×4 rakam tuş takımındaki TR rozet binmesi giderildi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.17",
             build: "Build 16",
             title: "Silineni Kurtarma (↩ Geri Getir), TDK İmla, /saat & Telefon Cımbızı",
@@ -2522,7 +2534,7 @@ private struct AppReleaseNote: Identifiable {
                 "Yazarken anlık zaman basan yerleşik '/saat', '/tarih', '/bugün' ve '/şimdi' kısayolları eklendi.",
                 "Panodaki karmaşık mesajların içindeki telefon numaralarını (+90 (532)...) ayıklayıp tek dokunuşla '05XXXXXXXXX' olarak yapıştıran telefon cımbızı eklendi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.16",
@@ -2607,16 +2619,6 @@ private struct AppReleaseNote: Identifiable {
             highlights: [
                 "123 ekranından kesme veya tırnak (' / \") konulduğunda (ör. Kader'den, 2026'da) otomatik olarak Türkçe harf klavyesine dönüş eklendi.",
                 "Cümle başında çift tırnak açıldığında ilk harfin büyük başlaması sağlandı."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.08",
-            build: "Build 7",
-            title: "NumBoard Marka Yenilemesi & Kablosuz Kurulum",
-            highlights: [
-                "Uygulama ve klavye görünen ismi NumBoard olarak yenilendi.",
-                "Safari üzerinden bilgisayarsız 4G/5G kablosuz OTA kurulum ve güncelleme altyapısı kuruldu."
             ],
             isCurrent: false
         )

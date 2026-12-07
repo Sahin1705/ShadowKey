@@ -229,14 +229,20 @@ final class MappedTurkishCorpus {
 
         data.withUnsafeBytes { rawBuf in
             guard let base = rawBuf.bindMemory(to: UInt8.self).baseAddress else { return }
-            for (rankIdx, packed) in spans.enumerated() {
-                let len = Int(packed & 0x3F)
-                guard len >= exactLen else { continue }
-                let offset = Int(packed >> 6)
-                if memcmp(base.advanced(by: offset), exactBytes, exactLen) == 0 {
-                    if bestRank == nil { bestRank = rankIdx }
-                    matches += 1
-                    if matches >= 8 { break }
+            exactBytes.withUnsafeBufferPointer { exactPtr in
+                guard let exactBase = exactPtr.baseAddress else { return }
+                spans.withUnsafeBufferPointer { spanBuf in
+                    for rankIdx in 0..<spanBuf.count {
+                        let packed = spanBuf[rankIdx]
+                        let len = Int(packed & 0x3F)
+                        guard len >= exactLen else { continue }
+                        let offset = Int(packed >> 6)
+                        if memcmp(base.advanced(by: offset), exactBase, exactLen) == 0 {
+                            if bestRank == nil { bestRank = rankIdx }
+                            matches += 1
+                            if matches >= 8 { break }
+                        }
+                    }
                 }
             }
         }
@@ -291,6 +297,8 @@ public final class TurkishPredictor {
     private let store: ShadowKeyStore
     private let corpus: MappedTurkishCorpus
     private var memory = LearnedMemory()
+    private var personalBuckets: [String: Set<String>] = [:]
+    private var loadedLearnedStamp: Int = -1
     private var cachedShortcuts: [TextShortcut] = []
     private var loadedShortcutGeneration: Int = -1
     private var cachedFreshOTP: String?
@@ -322,12 +330,20 @@ public final class TurkishPredictor {
     var personalUnigramsSnapshot: [String: Int] { memory.unigrams }
 
     public func reloadMemory() {
-        cachedShortcuts = store.loadShortcuts()
-        loadedShortcutGeneration = store.shortcutGeneration
+        ensureShortcutsFresh()
         cachedFreshOTP = store.activeFreshOTP()
+        if isDirty {
+            flushIfNeeded(force: true)
+        }
+        let currentStamp = store.currentLearnedStamp()
+        if loadedLearnedStamp == currentStamp {
+            return
+        }
+        loadedLearnedStamp = currentStamp
         guard let data = store.loadLearnedData(),
               let decoded = try? JSONDecoder().decode(LearnedMemory.self, from: data) else {
             memory = LearnedMemory()
+            personalBuckets.removeAll()
             return
         }
         memory = decoded
@@ -340,6 +356,7 @@ public final class TurkishPredictor {
                 memory.bigrams[k] = cleaned
             }
         }
+        rebuildPersonalBuckets()
     }
 
     public func flushIfNeeded(force: Bool = false) {
@@ -348,9 +365,28 @@ public final class TurkishPredictor {
         trimMemoryIfNeeded()
         if let data = try? JSONEncoder().encode(memory) {
             store.saveLearnedData(data)
+            loadedLearnedStamp = store.currentLearnedStamp()
             isDirty = false
             unsavedTicks = 0
         }
+    }
+
+    private func rebuildPersonalBuckets() {
+        var map: [String: Set<String>] = [:]
+        map.reserveCapacity(min(512, memory.unigrams.count))
+        for word in memory.unigrams.keys where word.count >= 2 {
+            map[String(word.prefix(2)), default: []].insert(word)
+        }
+        personalBuckets = map
+    }
+
+    private func hasPersonalPrefix(_ lowerPrefix: String) -> Bool {
+        guard lowerPrefix.count >= 2 else {
+            return personalBuckets.keys.contains { $0.hasPrefix(lowerPrefix) }
+        }
+        guard let bucket = personalBuckets[String(lowerPrefix.prefix(2))] else { return false }
+        if lowerPrefix.count == 2 { return !bucket.isEmpty }
+        return bucket.contains { $0.hasPrefix(lowerPrefix) }
     }
 
     public func setSupplementaryEntries(_ pairs: [(String, String)]) {
@@ -703,11 +739,18 @@ public final class TurkishPredictor {
             }
         }
 
-        // 5. 15,000-Word Personal Learned Pool (filter before sort to keep O(matches log matches))
-        let userSorted = memory.unigrams
-            .filter { $0.key.hasPrefix(prefixLower) }
-            .sorted { $0.value > $1.value }
-        for (w, _) in userSorted {
+        // 5. 15,000-Word Personal Learned Pool (2-char bucket lookup: O(bucket) instead of 15k linear scan)
+        let matchingPersonal: [String]
+        if prefixLower.count >= 2 {
+            let key = String(prefixLower.prefix(2))
+            matchingPersonal = personalBuckets[key]?.filter { prefixLower.count == 2 || $0.hasPrefix(prefixLower) } ?? []
+        } else {
+            matchingPersonal = personalBuckets
+                .filter { $0.key.hasPrefix(prefixLower) }
+                .flatMap(\.value)
+        }
+        let userSorted = matchingPersonal.sorted { (memory.unigrams[$0] ?? 0) > (memory.unigrams[$1] ?? 0) }
+        for w in userSorted {
             appendUnique(w)
             if results.count >= 3 { break }
         }
@@ -831,7 +874,11 @@ public final class TurkishPredictor {
         guard Self.isValidLearnableWord(trimmed) else { return }
 
         let wordLower = ShadowKeyText.lower(trimmed)
+        let isNewWord = (memory.unigrams[wordLower] == nil)
         memory.unigrams[wordLower, default: 0] += boost
+        if isNewWord {
+            personalBuckets[String(wordLower.prefix(2)), default: []].insert(wordLower)
+        }
 
         let prevKey = previousWord.flatMap { Self.isValidLearnableWord($0) ? ShadowKeyText.lower($0) : nil } ?? "^"
         var followers = memory.bigrams[prevKey] ?? [:]
@@ -856,13 +903,17 @@ public final class TurkishPredictor {
         recordWord(parsed.currentPrefix, previousWord: parsed.previousWord)
     }
 
-    private static func isValidLearnableWord(_ word: String) -> Bool {
-        guard (2...28).contains(word.count) else { return false }
-        if word.contains("@") || word.contains("/") || word.contains(".") || word.contains(" ") { return false }
+    public static func isValidLearnableWord(_ word: String) -> Bool {
+        guard (2...28).contains(word.count),
+              let first = word.first, first.isLetter,
+              let last = word.last, last.isLetter else { return false }
         var letterCount = 0
         for ch in word {
-            if ch.isNumber { return false }
-            if ch.isLetter { letterCount += 1 }
+            if ch.isLetter {
+                letterCount += 1
+            } else if ch != "'" && ch != "’" {
+                return false
+            }
         }
         return letterCount >= 2
     }
@@ -872,6 +923,7 @@ public final class TurkishPredictor {
             let keepCount = Self.maxPersonalWords - 1_000
             let top = memory.unigrams.sorted { $0.value > $1.value }.prefix(keepCount)
             memory.unigrams = Dictionary(uniqueKeysWithValues: top.map { ($0.key, $0.value) })
+            rebuildPersonalBuckets()
         }
         if memory.bigrams.count > Self.maxPersonalBigramContexts {
             let keepKeys = Self.maxPersonalBigramContexts - 600
@@ -1315,7 +1367,7 @@ public final class TurkishPredictor {
         }
 
         let candidatePrefix = prefixLower + candidateLower
-        let hasPersonal = memory.unigrams.keys.contains { $0.hasPrefix(candidatePrefix) }
+        let hasPersonal = hasPersonalPrefix(candidatePrefix)
         let ev = corpus.prefixEvidence(prefixLower: candidatePrefix)
 
         if let rank = ev.bestBucketRank {
@@ -1453,26 +1505,27 @@ public final class TurkishPredictor {
         let explicitOps: Set<Character> = hasEquals ? ["+", "-", "*", "×", "x", "X", "/", "÷"] : ["+", "*", "×", "÷"]
         guard body.contains(where: { explicitOps.contains($0) }) else { return nil }
 
-        // Normalize operators and decimal separator (handle "1.250,50" vs "1450*1.20")
+        // Normalize operators and per-number Turkish/decimal separators ("1.000+2.000", "1.250,50", "1450*1.20", "0.125*8")
         var normalized = ""
         let chars = Array(body)
-        for (i, ch) in chars.enumerated() {
+        var idx = 0
+        while idx < chars.count {
+            let ch = chars[idx]
+            if ch.isNumber || ch == "." || ch == "," {
+                let start = idx
+                while idx < chars.count, (chars[idx].isNumber || chars[idx] == "." || chars[idx] == ",") {
+                    idx += 1
+                }
+                normalized.append(normalizeMathNumberRun(String(chars[start..<idx])))
+                continue
+            }
             switch ch {
             case "×", "x", "X": normalized.append("*")
             case "÷": normalized.append("/")
-            case ",": normalized.append(".")
-            case ".":
-                // Treat '.' as thousands separator only when followed by exactly 3 digits and a non-digit (and comma exists in expression)
-                if body.contains(","),
-                   i + 3 < chars.count,
-                   chars[i + 1].isNumber, chars[i + 2].isNumber, chars[i + 3].isNumber,
-                   (i + 4 == chars.count || !chars[i + 4].isNumber) {
-                    continue
-                }
-                normalized.append(".")
-            case " ": continue
+            case " ": break
             default: normalized.append(ch)
             }
+            idx += 1
         }
 
         guard var parser = MathParser(normalized),
@@ -1486,6 +1539,22 @@ public final class TurkishPredictor {
         let cleanResult = abs(result) < 1e-10 ? 0.0 : result
         guard let formatted = mathFormatter.string(from: NSNumber(value: cleanResult)) else { return nil }
         return (formatted, hasEquals)
+    }
+
+    private static func normalizeMathNumberRun(_ raw: String) -> String {
+        if raw.contains(",") {
+            return raw.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+        }
+        guard raw.contains(".") else { return raw }
+        let parts = raw.split(separator: ".", omittingEmptySubsequences: false)
+        if parts.count >= 2,
+           (1...3).contains(parts[0].count),
+           parts[0].first != "0",
+           parts[0].allSatisfy(\.isNumber),
+           parts.dropFirst().allSatisfy({ $0.count == 3 && $0.allSatisfy(\.isNumber) }) {
+            return parts.joined()
+        }
+        return raw
     }
 
     private struct MathParser {

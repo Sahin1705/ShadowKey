@@ -425,6 +425,7 @@ public final class ShadowKeyStore {
     private static let shortcutsKey = "shadowkey.shortcuts.v1"
     private static let consumedOTPKey = "shadowkey.otp.consumed"
     private static let changeCountKey = "shadowkey.pasteboard.changeCount"
+    private static let learnedStampKey = "shadowkey.learned.stamp.v1"
     public static let learnedLanguageKey = "shadowkey.learned.tr.v1"
 
     private let defaults: UserDefaults
@@ -534,16 +535,22 @@ public final class ShadowKeyStore {
         saveClips(pinnedOnly)
     }
 
+    public func currentLearnedStamp() -> Int {
+        defaults.integer(forKey: Self.learnedStampKey)
+    }
+
     public func loadLearnedData() -> Data? {
         defaults.data(forKey: Self.learnedLanguageKey)
     }
 
     public func saveLearnedData(_ data: Data) {
         defaults.set(data, forKey: Self.learnedLanguageKey)
+        defaults.set(currentLearnedStamp() &+ 1, forKey: Self.learnedStampKey)
     }
 
     public func resetLearnedWords() {
         defaults.removeObject(forKey: Self.learnedLanguageKey)
+        defaults.set(currentLearnedStamp() &+ 1, forKey: Self.learnedStampKey)
     }
 
     // MARK: - Text Shortcut Macros (e.g. @@, /iban, /adr)
