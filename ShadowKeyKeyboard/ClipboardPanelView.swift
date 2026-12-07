@@ -402,7 +402,8 @@ private final class ClipCell: UITableViewCell {
             badgeLabel.isHidden = true
         }
 
-        if let compact = item.compactIBAN, compact != singleLine {
+        let compactValue = item.compactIBAN ?? item.compactPhone
+        if let compact = compactValue, compact != singleLine {
             currentCompactIBAN = compact
             compactIBANControl.configure(
                 title: "Boşluksuz",

@@ -177,6 +177,10 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
         ShadowKeyText.extractCompactIBAN(from: text)
     }
 
+    public var compactPhone: String? {
+        ShadowKeyText.extractCleanTurkishPhone(from: text)
+    }
+
     public var extractedOTP: String? {
         ShadowKeyText.extractOTPCode(from: text)
     }
@@ -190,6 +194,9 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
         }
         if trimmed.contains("@"), trimmed.contains("."), !trimmed.contains(" ") {
             return "E-posta"
+        }
+        if compactPhone != nil {
+            return "Telefon"
         }
         if extractedOTP != nil {
             return "Kod"
@@ -268,6 +275,56 @@ public enum ShadowKeyText {
                 }
             }
             idx = upperRaw.index(after: idx)
+        }
+        return nil
+    }
+
+    public static func extractCleanTurkishPhone(from raw: String) -> String? {
+        if extractCompactIBAN(from: raw) != nil { return nil }
+        let chars = Array(raw)
+        let allowedSep: Set<Character> = [" ", "-", "(", ")", "."]
+        var i = 0
+
+        while i < chars.count {
+            let c = chars[i]
+            let prevIsAlnum = (i > 0) && (chars[i - 1].isNumber || chars[i - 1].isLetter)
+            if !prevIsAlnum && (c == "+" || c.isNumber) {
+                let hasPlus = (c == "+")
+                var j = hasPlus ? (i + 1) : i
+                var digits = ""
+                while j < chars.count && digits.count <= 13 {
+                    let cj = chars[j]
+                    if cj.isNumber {
+                        digits.append(cj)
+                    } else if allowedSep.contains(cj) {
+                        // skip phone formatting separator
+                    } else {
+                        break
+                    }
+                    j += 1
+                }
+                let nextIsAlnum = (j < chars.count) && (chars[j].isNumber || chars[j].isLetter)
+                if !nextIsAlnum {
+                    // Normalize +90 / 0090 / 90 / 05XX / 5XX / 02XX / 03XX / 04XX / 0850 into clean 11-digit 0XXXXXXXXXX
+                    var candidate: String?
+                    if digits.count == 12 && digits.hasPrefix("90") {
+                        candidate = "0" + String(digits.dropFirst(2))
+                    } else if !hasPlus && digits.count == 13 && digits.hasPrefix("0090") {
+                        candidate = "0" + String(digits.dropFirst(4))
+                    } else if !hasPlus && digits.count == 11 && digits.hasPrefix("0") {
+                        candidate = digits
+                    } else if !hasPlus && digits.count == 10 && digits.hasPrefix("5") {
+                        candidate = "0" + digits
+                    }
+                    if let norm = candidate, norm.count == 11 {
+                        let areaStart = Array(norm)[1]
+                        if "23458".contains(areaStart) {
+                            return norm
+                        }
+                    }
+                }
+            }
+            i += 1
         }
         return nil
     }
@@ -371,6 +428,7 @@ public final class ShadowKeyStore {
     public static let learnedLanguageKey = "shadowkey.learned.tr.v1"
 
     private let defaults: UserDefaults
+    public private(set) var shortcutGeneration: Int = 0
 
     public static let shared = ShadowKeyStore()
 
@@ -501,6 +559,7 @@ public final class ShadowKeyStore {
     public func saveShortcuts(_ shortcuts: [TextShortcut]) {
         guard let data = try? JSONEncoder().encode(shortcuts) else { return }
         defaults.set(data, forKey: Self.shortcutsKey)
+        shortcutGeneration &+= 1
     }
 
     public func upsertShortcut(id: UUID? = nil, trigger: String, expansion: String) {

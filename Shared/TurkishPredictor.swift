@@ -292,6 +292,7 @@ public final class TurkishPredictor {
     private let corpus: MappedTurkishCorpus
     private var memory = LearnedMemory()
     private var cachedShortcuts: [TextShortcut] = []
+    private var loadedShortcutGeneration: Int = -1
     private var cachedFreshOTP: String?
     private var isDirty = false
     private var unsavedTicks = 0
@@ -322,6 +323,7 @@ public final class TurkishPredictor {
 
     public func reloadMemory() {
         cachedShortcuts = store.loadShortcuts()
+        loadedShortcutGeneration = store.shortcutGeneration
         cachedFreshOTP = store.activeFreshOTP()
         guard let data = store.loadLearnedData(),
               let decoded = try? JSONDecoder().decode(LearnedMemory.self, from: data) else {
@@ -457,12 +459,23 @@ public final class TurkishPredictor {
         cachedFreshOTP = nil
     }
 
+    private func ensureShortcutsFresh() {
+        if loadedShortcutGeneration != store.shortcutGeneration {
+            cachedShortcuts = store.loadShortcuts()
+            loadedShortcutGeneration = store.shortcutGeneration
+        }
+    }
+
     public func exactMacroExpansion(beforeInput: String?) -> (triggerLength: Int, expansion: String)? {
+        ensureShortcutsFresh()
         let token = Self.extractTrailingToken(beforeInput)
         guard !token.isEmpty else { return nil }
         let tokenLow = ShadowKeyText.lower(token)
         if let matched = cachedShortcuts.first(where: { ShadowKeyText.lower($0.trigger) == tokenLow }) {
             return (token.count, matched.expansion)
+        }
+        if let builtIn = Self.builtInDynamicMacros(now: Date()).first(where: { $0.trigger == tokenLow || $0.altTrigger == tokenLow }) {
+            return (token.count, builtIn.expansion)
         }
         return nil
     }
@@ -470,24 +483,43 @@ public final class TurkishPredictor {
     // MARK: - Main 3-Slot Prediction API
 
     public func predict(beforeInput: String?) -> [PredictionSlot] {
-        // 0. Check User Text Shortcut Macros first (works for "/iban", "@@", "mailim", etc.)
+        ensureShortcutsFresh()
+        // 0. Check User Text Shortcut Macros + Built-in Live Date/Time Macros ("/saat", "/tarih", "/bugün", "/şimdi")
         let trailingToken = Self.extractTrailingToken(beforeInput)
-        if !trailingToken.isEmpty && !cachedShortcuts.isEmpty {
+        if !trailingToken.isEmpty {
             let tokenLow = ShadowKeyText.lower(trailingToken)
-            let matchingShortcuts = cachedShortcuts.filter { sc in
-                let trigLow = ShadowKeyText.lower(sc.trigger)
-                return trigLow == tokenLow || (tokenLow.count >= 2 && trigLow.hasPrefix(tokenLow)) || (trigLow.hasPrefix("/") && trigLow.hasPrefix(tokenLow))
+            if !cachedShortcuts.isEmpty {
+                let matchingShortcuts = cachedShortcuts.filter { sc in
+                    let trigLow = ShadowKeyText.lower(sc.trigger)
+                    return trigLow == tokenLow || (tokenLow.count >= 2 && trigLow.hasPrefix(tokenLow)) || (trigLow.hasPrefix("/") && trigLow.hasPrefix(tokenLow))
+                }
+                if let topMacro = matchingShortcuts.first {
+                    let preview = Self.compactMacroPreview(topMacro.expansion)
+                    let secondMacro = matchingShortcuts.count > 1 ? matchingShortcuts[1] : nil
+                    let rightDisplay = secondMacro.map { Self.compactMacroPreview($0.expansion) } ?? ""
+                    let rightInsertion = secondMacro.map { $0.expansion + " " } ?? ""
+                    return [
+                        PredictionSlot(display: "\"\(trailingToken)\"", insertion: " ", replaceCount: 0, isLiteralKeep: true),
+                        PredictionSlot(display: "⚡ \(preview)", insertion: topMacro.expansion + " ", replaceCount: trailingToken.count, isPrimary: true),
+                        PredictionSlot(display: rightDisplay, insertion: rightInsertion, replaceCount: secondMacro == nil ? 0 : trailingToken.count)
+                    ]
+                }
             }
-            if let topMacro = matchingShortcuts.first {
-                let preview = Self.compactMacroPreview(topMacro.expansion)
-                let secondMacro = matchingShortcuts.count > 1 ? matchingShortcuts[1] : nil
-                let rightDisplay = secondMacro.map { Self.compactMacroPreview($0.expansion) } ?? ""
-                let rightInsertion = secondMacro.map { $0.expansion + " " } ?? ""
-                return [
-                    PredictionSlot(display: "\"\(trailingToken)\"", insertion: " ", replaceCount: 0, isLiteralKeep: true),
-                    PredictionSlot(display: "⚡ \(preview)", insertion: topMacro.expansion + " ", replaceCount: trailingToken.count, isPrimary: true),
-                    PredictionSlot(display: rightDisplay, insertion: rightInsertion, replaceCount: secondMacro == nil ? 0 : trailingToken.count)
-                ]
+            if tokenLow.hasPrefix("/") && tokenLow.count >= 2 {
+                let matchingBuiltIns = Self.builtInDynamicMacros(now: Date()).filter {
+                    $0.trigger.hasPrefix(tokenLow) || $0.altTrigger.hasPrefix(tokenLow)
+                }
+                if let topBuiltIn = matchingBuiltIns.first {
+                    let preview = Self.compactMacroPreview(topBuiltIn.expansion)
+                    let secondBuiltIn = matchingBuiltIns.count > 1 ? matchingBuiltIns[1] : nil
+                    let rightDisplay = secondBuiltIn.map { Self.compactMacroPreview($0.expansion) } ?? ""
+                    let rightInsertion = secondBuiltIn.map { $0.expansion + " " } ?? ""
+                    return [
+                        PredictionSlot(display: "\"\(trailingToken)\"", insertion: " ", replaceCount: 0, isLiteralKeep: true),
+                        PredictionSlot(display: "🕒 \(preview)", insertion: topBuiltIn.expansion + " ", replaceCount: trailingToken.count, isPrimary: true),
+                        PredictionSlot(display: rightDisplay, insertion: rightInsertion, replaceCount: secondBuiltIn == nil ? 0 : trailingToken.count)
+                    ]
+                }
             }
         }
 
@@ -627,6 +659,13 @@ public final class TurkishPredictor {
         for pair in textReplacements where pair.inputLower == prefixLower || (prefixLower.count >= 2 && pair.inputLower.hasPrefix(prefixLower)) {
             appendUnique(pair.output)
             if results.count >= 3 { return results }
+        }
+
+        // 1b. TDK Turkish Misspelling & Joined-Word Fixer ("yalnış" -> "yanlış", "herşey" -> "her şey", "malesef" -> "maalesef")
+        // Respects user personal dictionary if user explicitly taught/kept the literal word (>= 3 uses)
+        if (memory.unigrams[prefixLower] ?? 0) < 3,
+           let fixed = Self.commonMisspellings[prefixLower] ?? Self.commonMisspellings[foldedPrefix] {
+            appendUnique(fixed)
         }
 
         // 2. Direct SMS/WhatsApp Turkish Abbreviations
@@ -1366,6 +1405,13 @@ public final class TurkishPredictor {
             if nextIsFront != isFrontContext {
                 return -0.50
             }
+            let isRoundedContext = lastVowel.map { "ouöüû".contains($0) } ?? false
+            if isRoundedContext && (nextChar == "ı" || nextChar == "i") {
+                return -0.55 // Küçük ünlü uyumu: rounded stem takes u/ü, not ı/i ("geliyorum" vs *"geliyorım")
+            }
+            if !isRoundedContext && (nextChar == "u" || nextChar == "ü") {
+                return -0.45
+            }
             // Disfavor unrounded-stem followed by 'o'/'ö' in non-initial syllables
             if nextChar == "o" || nextChar == "ö" {
                 return -0.45
@@ -1704,4 +1750,80 @@ public final class TurkishPredictor {
         if let exact = wordEmojis[low] { return exact }
         return nil
     }
+
+    // MARK: - Live Date & Time Built-In Macros (/saat, /tarih, /bugün, /şimdi)
+
+    private static let timeMacroFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = ShadowKeyText.trLocale
+        df.dateFormat = "HH:mm"
+        return df
+    }()
+
+    private static let shortDateMacroFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = ShadowKeyText.trLocale
+        df.dateFormat = "dd.MM.yyyy"
+        return df
+    }()
+
+    private static let longDateMacroFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = ShadowKeyText.trLocale
+        df.dateFormat = "d MMMM yyyy EEEE"
+        return df
+    }()
+
+    public static func builtInDynamicMacros(now: Date = Date()) -> [(trigger: String, altTrigger: String, expansion: String)] {
+        let timeStr = timeMacroFormatter.string(from: now)
+        let dateStr = shortDateMacroFormatter.string(from: now)
+        let fullStr = longDateMacroFormatter.string(from: now)
+        return [
+            ("/saat", "/saat", timeStr),
+            ("/tarih", "/tarih", dateStr),
+            ("/bugün", "/bugun", fullStr),
+            ("/şimdi", "/simdi", "\(dateStr) \(timeStr)")
+        ]
+    }
+
+    // MARK: - TDK Common Turkish Misspellings & Joined-Word Fixer
+
+    private static let commonMisspellings: [String: String] = [
+        // Ayrı yazılması gereken birleşik hatalar
+        "birşey": "bir şey", "birşeyler": "bir şeyler", "birşeyi": "bir şeyi", "birşeyin": "bir şeyin",
+        "herşey": "her şey", "herşeyi": "her şeyi", "herşeyin": "her şeyin", "herşeyden": "her şeyden",
+        "hiçbirşey": "hiçbir şey", "pekçok": "pek çok", "hergün": "her gün", "heran": "her an",
+        "ardarda": "art arda", "artarda": "art arda", "yanyana": "yan yana", "üstüste": "üst üste",
+        "başbaşa": "baş başa", "gözgöze": "göz göze", "elele": "el ele", "içiçe": "iç içe",
+        "farketmez": "fark etmez", "farketti": "fark etti", "farkettim": "fark ettim",
+        "terketti": "terk etti", "arzetmek": "arz etmek", "arzederim": "arz ederim",
+        "sağol": "sağ ol", "sağolun": "sağ olun", "hoşgeldin": "hoş geldin", "hoşgeldiniz": "hoş geldiniz",
+        "hoşbulduk": "hoş bulduk", "hoşçakal": "hoşça kal", "tabiki": "tabii ki", "tabikide": "tabii ki de",
+        "haftasonu": "hafta sonu", "haftaiçi": "hafta içi", "yurtdışı": "yurt dışı", "yurtdışında": "yurt dışında",
+        "yurtiçi": "yurt içi", "önyargı": "ön yargı", "özgüven": "öz güven", "işbirliği": "iş birliği",
+        // Klasik TDK imla yanlışları
+        "yalnış": "yanlış", "yalnis": "yanlış", "yalnışlık": "yanlışlık", "yalnışlıkla": "yanlışlıkla",
+        "yanlız": "yalnız", "yanliz": "yalnız", "yanlızca": "yalnızca", "yanlızlık": "yalnızlık",
+        "herkez": "herkes", "herkeze": "herkese", "herkezin": "herkesin", "herkezden": "herkesten",
+        "orjinal": "orijinal", "orjinali": "orijinali",
+        "şarz": "şarj", "sarz": "şarj", "şarzı": "şarjı",
+        "malesef": "maalesef",
+        "antreman": "antrenman", "antremanı": "antrenmanı",
+        "kiprik": "kirpik",
+        "süpriz": "sürpriz", "supriz": "sürpriz",
+        "espiri": "espri",
+        "proğram": "program", "proğramı": "programı",
+        "parelel": "paralel",
+        "mataryel": "materyal",
+        "poaça": "poğaça",
+        "klüp": "kulüp", "klübe": "kulübe",
+        "traş": "tıraş", "klavuz": "kılavuz",
+        "entellektüel": "entelektüel", "profösyonel": "profesyonel",
+        "döküman": "doküman", "inkilap": "inkılap",
+        "mütevazi": "mütevazı", "muhattap": "muhatap", "muaffak": "muvaffak",
+        "tesbit": "tespit", "isbat": "ispat", "idda": "iddia",
+        "inşaallah": "inşallah", "maaşallah": "maşallah", "heralde": "herhalde",
+        "acaip": "acayip", "makina": "makine", "meyva": "meyve",
+        "sarmısak": "sarımsak", "ünvan": "unvan", "usül": "usul"
+    ]
 }

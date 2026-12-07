@@ -630,8 +630,9 @@ struct ClipboardManagerTab: View {
                                 onCopy: {
                                     vm.copyText(item.text)
                                 },
-                                onCopyCompactIBAN: item.compactIBAN.map { compact in
-                                    { vm.copyText(compact, message: "Boşluksuz IBAN kopyalandı") }
+                                onCopyCompactIBAN: (item.compactIBAN ?? item.compactPhone).map { compact in
+                                    let msg = item.compactIBAN != nil ? "Boşluksuz IBAN kopyalandı" : "Boşluksuz numara kopyalandı"
+                                    return { vm.copyText(compact, message: msg) }
                                 },
                                 onTogglePin: {
                                     vm.togglePin(item)
@@ -931,8 +932,8 @@ struct TypingPreferencesTab: View {
     @State private var showingBackupImporter = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.16"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "15"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.17"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "16"
         return "v\(ver) (Build \(build))"
     }
 
@@ -1823,8 +1824,8 @@ private struct FullFeaturesGuideSheet: View {
             category: "Pratik Parmak Hareketleri",
             symbol: "delete.left.fill",
             color: .red,
-            title: "Silme Tuşundan Sola Kaydırarak Kelime Silme",
-            detail: "⌫ Silme tuşuna basıp parmağınızı sola doğru çektiğinizde tek tek harf yerine kelimeleri bütün halinde hızlıca siler."
+            title: "Silme Tuşundan Sola Kaydırarak Kelime Silme ve ↩ Geri Getir",
+            detail: "⌫ Silme tuşuna basıp parmağınızı sola çektiğinizde kelimeleri bütün halinde siler. Yanlışlıkla fazla silerseniz üst sağ barda 5 saniyeliğine beliren \"↩ Geri Getir\" butonuyla tek dokunuşta geri alabilirsiniz."
         ),
         GuideEntry(
             category: "Pratik Parmak Hareketleri",
@@ -1958,6 +1959,13 @@ private struct FullFeaturesGuideSheet: View {
             color: .orange,
             title: "SMS Doğrulama Kodu (OTP) Yakalayıcı",
             detail: "Kopyaladığınız doğrulama mesajındaki 4–8 haneli güvenlik kodunu tanır ve üst öneri barında \"🔑 Kod\" olarak tek dokunuşla yapıştırmaya hazır çıkarır."
+        ),
+        GuideEntry(
+            category: "Otomatik Kısayollar",
+            symbol: "clock.fill",
+            color: .teal,
+            title: "Canlı Saat ve Tarih Kısayolları (/saat, /tarih, /bugün)",
+            detail: "Herhangi bir metin kutusuna \"/saat\", \"/tarih\", \"/bugün\" veya \"/şimdi\" yazıp boşluğa bastığınızda o anın gerçek saat ve tarihini otomatik olarak yazar."
         ),
         GuideEntry(
             category: "Otomatik Kısayollar",
@@ -2209,6 +2217,9 @@ private struct ClipCardRow: View {
         }
         if item.compactIBAN != nil {
             return ("IBAN", .green, "creditcard.fill")
+        }
+        if item.compactPhone != nil {
+            return ("Telefon", .teal, "phone.fill")
         }
         if item.badgeLabel == "E-posta" {
             return ("E-posta", .blue, "envelope.fill")
@@ -2502,6 +2513,18 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.17",
+            build: "Build 16",
+            title: "Silineni Kurtarma (↩ Geri Getir), TDK İmla, /saat & Telefon Cımbızı",
+            highlights: [
+                "⌫ tuşundan sola kaydırarak veya basılı tutarak yanlışlıkla fazla kelime silindiğinde üst sağ barda 5 saniyeliğine '↩ Geri Getir' kurtarma butonu eklendi.",
+                "Resmi mail ve grup mesajlarında en sık yapılan 85+ klasik yazım yanlışını (yalnış → yanlış, herşey → her şey, malesef → maalesef) düzelten TDK imla motoru eklendi.",
+                "Yazarken anlık zaman basan yerleşik '/saat', '/tarih', '/bugün' ve '/şimdi' kısayolları eklendi.",
+                "Panodaki karmaşık mesajların içindeki telefon numaralarını (+90 (532)...) ayıklayıp tek dokunuşla '05XXXXXXXXX' olarak yapıştıran telefon cımbızı eklendi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.16",
             build: "Build 15",
             title: "Canlı Pano Sayacı & Anlık Kopya Algılama",
@@ -2509,7 +2532,7 @@ private struct AppReleaseNote: Identifiable {
                 "Pano çekmecesi açıkken öğe silindiğinde, geçmiş temizlendiğinde veya sabitlendiğinde üstteki Pano (N) sayacının anında güncellenmesi sağlandı.",
                 "Pano açıkken dış uygulamalardan yeni bir metin kopyalandığında panoyu kapatıp açmaya gerek kalmadan listenin ve sayacın canlı yenilenmesi eklendi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.15",
@@ -2594,16 +2617,6 @@ private struct AppReleaseNote: Identifiable {
             highlights: [
                 "Uygulama ve klavye görünen ismi NumBoard olarak yenilendi.",
                 "Safari üzerinden bilgisayarsız 4G/5G kablosuz OTA kurulum ve güncelleme altyapısı kuruldu."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.07",
-            build: "Build 6",
-            title: "Tüm Cihazlara Uyum & App Store Hazırlığı",
-            highlights: [
-                "iPhone SE, mini, Pro Max, iPad uyumluluk modu ve yatay (Dynamic Island korumalı) ekranlar için 22 farklı düzen optimizasyonu yapıldı.",
-                "Apple PrivacyInfo.xcprivacy bildirimi ve iki dilli Gizlilik Politikası eklendi."
             ],
             isCurrent: false
         )

@@ -230,6 +230,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private var deleteRepeatTicks = 0
     private var isDeleteWordScrub = false
     private var deleteScrubConsumedX: CGFloat = 0
+    private var currentDeleteBurstBuffer = ""
+    private var currentDeleteBurstWasScrubOrHold = false
+    private var lastDeletedRecovery: (text: String, expiresAt: TimeInterval)?
 
     private var longPressTimer: Timer?
     private var isLongPressSymbolActive = false
@@ -1160,7 +1163,17 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             }()
 
             middlePredictionSlot = mid
-            rightPredictionSlot = right
+            let activeRecovery: PredictionSlot? = {
+                if let rec = lastDeletedRecovery {
+                    if ProcessInfo.processInfo.systemUptime < rec.expiresAt {
+                        return PredictionSlot(display: "↩ Geri Getir", insertion: rec.text, replaceCount: 0, isPrimary: false)
+                    } else {
+                        lastDeletedRecovery = nil
+                    }
+                }
+                return nil
+            }()
+            rightPredictionSlot = activeRecovery ?? right
 
             if let mid, !mid.display.isEmpty {
                 let color = mid.isPrimary ? palette.textPrimary : palette.textSecondary
@@ -1172,8 +1185,13 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
                 slot2Control.isEnabled = false
             }
 
-            if let right, !right.display.isEmpty {
-                slot3PanoControl.configure(text: right.display, color: palette.textSecondary, weight: .regular)
+            if let right = rightPredictionSlot, !right.display.isEmpty {
+                let isRecovery = (activeRecovery != nil)
+                slot3PanoControl.configure(
+                    text: right.display,
+                    color: isRecovery ? palette.actionBlue : palette.textSecondary,
+                    weight: isRecovery ? .semibold : .regular
+                )
                 slot3PanoControl.isEnabled = true
             } else {
                 slot3PanoControl.configure(text: "", color: palette.textSecondary, weight: .regular)
@@ -1779,6 +1797,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private func insertCharacterFast(_ value: String) {
         isManualShiftActive = false
         lastAutoCorrection = nil
+        lastDeletedRecovery = nil
         let wasDoubleSpacePeriod = didJustInsertDoubleSpacePeriod
         didJustInsertDoubleSpacePeriod = false
 
@@ -2103,6 +2122,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         pendingSwipeAlternates = nil
         lastCommittedSwipeWord = nil
         lastAutoCorrection = nil
+        lastDeletedRecovery = nil
         lastCaseCycledText = nil
         isManualShiftActive = false
         didJustInsertDoubleSpacePeriod = false
@@ -2177,6 +2197,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         pendingSwipeAlternates = nil
         lastCommittedSwipeWord = nil
         lastAutoCorrection = nil
+        lastDeletedRecovery = nil
         lastCaseCycledText = nil
         didJustInsertDoubleSpacePeriod = false
 
@@ -2248,6 +2269,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         let now = ProcessInfo.processInfo.systemUptime
         let beforeContext = currentBeforeContext()
         let rawBefore = beforeContext ?? ""
+        lastDeletedRecovery = nil
         lastCaseCycledText = nil
         isManualShiftActive = false
         let simulatedAfter: String
@@ -2406,6 +2428,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         pendingSwipeAlternates = nil
         lastCommittedSwipeWord = nil
         lastCaseCycledText = nil
+        lastDeletedRecovery = nil
+        currentDeleteBurstBuffer = ""
+        currentDeleteBurstWasScrubOrHold = false
         isDeleteWordScrub = false
         deleteScrubConsumedX = 0
         commitAllPendingCharacterTouches()
@@ -2447,6 +2472,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         deleteButton.setPressed(false)
         isDeleteWordScrub = false
         stopDeleteTimer()
+        finalizeDeleteRecoveryIfNeeded()
         updateAutoShiftState()
         refreshPredictionsBar()
     }
@@ -2473,10 +2499,31 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             deleteButton.setPressed(false)
             isDeleteWordScrub = false
             stopDeleteTimer()
+            finalizeDeleteRecoveryIfNeeded()
             updateAutoShiftState()
             refreshPredictionsBar()
         default:
             break
+        }
+    }
+
+    private func finalizeDeleteRecoveryIfNeeded() {
+        defer {
+            currentDeleteBurstBuffer = ""
+            currentDeleteBurstWasScrubOrHold = false
+        }
+        guard currentDeleteBurstWasScrubOrHold else { return }
+        let trimmed = currentDeleteBurstBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else { return }
+        let recoverable = String(currentDeleteBurstBuffer.suffix(400))
+        let exp = ProcessInfo.processInfo.systemUptime + 5.5
+        lastDeletedRecovery = (text: recoverable, expiresAt: exp)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.6) { [weak self] in
+            guard let self, let cur = self.lastDeletedRecovery else { return }
+            if ProcessInfo.processInfo.systemUptime >= cur.expiresAt {
+                self.lastDeletedRecovery = nil
+                self.refreshPredictionsBar()
+            }
         }
     }
 
@@ -2502,6 +2549,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             }
         }
         guard deleteCount > 0 else { return }
+        currentDeleteBurstWasScrubOrHold = true
+        currentDeleteBurstBuffer = String(before.suffix(deleteCount)) + currentDeleteBurstBuffer
         for _ in 0..<deleteCount {
             textDocumentProxy.deleteBackward()
         }
@@ -2520,13 +2569,16 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         deleteTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.deleteRepeatTicks += 1
+            if self.deleteRepeatTicks >= 3 {
+                self.currentDeleteBurstWasScrubOrHold = true
+            }
             if self.deleteRepeatTicks == 14 {
                 self.startRapidDeleteLoop(interval: 0.044)
                 return
             }
             if self.deleteRepeatTicks > 30 {
-                self.textDocumentProxy.deleteBackward()
-                self.textDocumentProxy.deleteBackward()
+                self.performSingleDelete(withHaptic: false)
+                self.performSingleDelete(withHaptic: false)
             } else {
                 self.performSingleDelete(withHaptic: self.deleteRepeatTicks % 2 == 0)
             }
@@ -2549,7 +2601,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
                 lightImpact.impactOccurred(intensity: 0.55)
             }
         }
-        if let cur = currentBeforeContext(), !cur.isEmpty {
+        if let cur = currentBeforeContext(), let lastChar = cur.last {
+            currentDeleteBurstBuffer = String(lastChar) + currentDeleteBurstBuffer
             recordSimulatedContext(String(cur.dropLast()))
         } else {
             lastSimulatedContext = nil
@@ -2674,6 +2727,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     @discardableResult
     private func commitGlideWord() -> Bool {
         isManualShiftActive = false
+        lastDeletedRecovery = nil
         didJustInsertDoubleSpacePeriod = false
         let before = currentBeforeContext()
         let allCaps = (shiftMode == .capsLock)
