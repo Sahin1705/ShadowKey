@@ -366,7 +366,6 @@ public final class ShadowKeyStore {
     private static let settingsKey = "shadowkey.settings.v1"
     private static let clipsKey = "shadowkey.clips.v1"
     private static let shortcutsKey = "shadowkey.shortcuts.v1"
-    private static let recentEmojisKey = "shadowkey.recentEmojis.v1"
     private static let consumedOTPKey = "shadowkey.otp.consumed"
     private static let changeCountKey = "shadowkey.pasteboard.changeCount"
     public static let learnedLanguageKey = "shadowkey.learned.tr.v1"
@@ -545,33 +544,6 @@ public final class ShadowKeyStore {
         }
     }
 
-    // MARK: - Recent Emojis
-
-    public static let defaultRecentEmojis: [String] = [
-        "❤️", "😂", "👍", "🙏", "😊", "🔥", "🎉", "🧿",
-        "😘", "👏", "✨", "🥰", "😅", "🤔", "😢", "✅",
-        "🇹🇷", "☕", "🌹", "🎂", "💪", "📍", "💸", "👀"
-    ]
-
-    public func loadRecentEmojis() -> [String] {
-        guard let saved = defaults.stringArray(forKey: Self.recentEmojisKey), !saved.isEmpty else {
-            return Self.defaultRecentEmojis
-        }
-        return saved
-    }
-
-    public func recordRecentEmoji(_ emoji: String) {
-        let clean = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        var list = loadRecentEmojis()
-        list.removeAll { $0 == clean }
-        list.insert(clean, at: 0)
-        if list.count > 24 {
-            list = Array(list.prefix(24))
-        }
-        defaults.set(list, forKey: Self.recentEmojisKey)
-    }
-
     // MARK: - Full Offline Backup Export & Non-Destructive Restore
 
     public struct BackupPayload: Codable {
@@ -580,7 +552,6 @@ public final class ShadowKeyStore {
         public var settings: ShadowKeySettings
         public var clips: [ClipItem]
         public var shortcuts: [TextShortcut]
-        public var recentEmojis: [String]?
         public var learnedLanguageBase64: String?
     }
 
@@ -602,7 +573,6 @@ public final class ShadowKeyStore {
             settings: loadSettings(),
             clips: loadClips(),
             shortcuts: loadShortcuts(),
-            recentEmojis: loadRecentEmojis(),
             learnedLanguageBase64: loadLearnedData()?.base64EncodedString()
         )
         let encoder = JSONEncoder()
@@ -654,10 +624,6 @@ public final class ShadowKeyStore {
             }
         }
         saveShortcuts(mergedShortcuts)
-
-        if let emojis = payload.recentEmojis, !emojis.isEmpty {
-            defaults.set(Array(emojis.prefix(24)), forKey: Self.recentEmojisKey)
-        }
 
         // Merge personal learned unigrams & bigrams without losing local words
         var learnedTotal = 0

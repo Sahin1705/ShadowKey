@@ -147,7 +147,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private var page: Page = .letters
     private var shiftMode: ShiftMode = .shifted
     private var isShowingClipboard = false
-    private var isShowingEmoji = false
     private var lastObservedKeyboardType: UIKeyboardType?
     private var userManuallyExitedNumberPad = false
     private var activeSlots: [PredictionSlot] = []
@@ -175,20 +174,17 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private let canvasView = PassthroughTopView()
     private var canvasHeightConstraint: NSLayoutConstraint?
 
-    // Top Bar: [ Pano | Emoji | Prediction 1 | Prediction 2 ]
+    // Top Bar: [ Pano | Prediction 1 | Prediction 2 ]
     private let topBar = PassthroughTopView()
     private let slot1Control = TopSlotControl()
-    private let emojiTopButton = TopSlotControl()
     private let slot2Control = TopSlotControl()
     private let slot3PanoControl = TopSlotControl()
-    private let divider0 = UIView()
     private let divider1 = UIView()
     private let divider2 = UIView()
 
-    // Keyboard, Clipboard & Emoji Containers
+    // Keyboard & Clipboard Containers
     private let keyGridContainer = TouchForwardingGridView()
     private let clipboardPanel = ClipboardPanelView()
-    private let emojiPanel = EmojiPanelView()
 
     // Reusable Key Controls
     private var numberButtons: [KeyControl] = []
@@ -320,9 +316,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
                 if self.isShowingClipboard {
                     self.clipboardPanel.reload(hasFullAccess: self.hasFullAccess, background: self.palette.drawerBackground, isLight: self.palette.isLight)
                 }
-                if self.isShowingEmoji {
-                    self.emojiPanel.reload(background: self.palette.drawerBackground, isLight: self.palette.isLight)
-                }
             }
         }
 
@@ -439,18 +432,15 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         ])
         canvasHeightConstraint = hc
 
-        // Top Bar: [ Pano | Emoji | Prediction 1 | Prediction 2 ]
+        // Top Bar: [ Pano | Prediction 1 | Prediction 2 ]
         slot1Control.addTarget(self, action: #selector(handleSlot1Tap), for: .touchUpInside)
-        emojiTopButton.addTarget(self, action: #selector(handleEmojiTopTap), for: .touchUpInside)
         slot2Control.addTarget(self, action: #selector(handleSlot2Tap), for: .touchUpInside)
         slot3PanoControl.addTarget(self, action: #selector(handleSlot3Tap), for: .touchUpInside)
 
         topBar.isMultipleTouchEnabled = true
         topBar.addSubview(slot1Control)
-        topBar.addSubview(emojiTopButton)
         topBar.addSubview(slot2Control)
         topBar.addSubview(slot3PanoControl)
-        topBar.addSubview(divider0)
         topBar.addSubview(divider1)
         topBar.addSubview(divider2)
         canvasView.addSubview(topBar)
@@ -587,29 +577,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         canvasView.addSubview(clipboardPanel)
 
-        // Emoji Drawer
-        emojiPanel.isHidden = true
-        emojiPanel.onBackToKeyboard = { [weak self] in
-            self?.setEmojiVisible(false)
-        }
-        emojiPanel.onSelectEmoji = { [weak self] emoji in
-            guard let self else { return }
-            self.triggerHaptic()
-            self.playClickIfEnabled()
-            self.lastAutoCorrection = nil
-            self.didJustInsertDoubleSpacePeriod = false
-            let sim = (self.currentBeforeContext() ?? "") + emoji
-            self.textDocumentProxy.insertText(emoji)
-            self.recordSimulatedContext(sim)
-        }
-        emojiPanel.onDeleteBackward = { [weak self] in
-            guard let self else { return }
-            self.triggerHaptic()
-            self.playClickIfEnabled()
-            self.performSingleDelete(withHaptic: false)
-        }
-        canvasView.addSubview(emojiPanel)
-
         swipeTrailView.isUserInteractionEnabled = false
         keyGridContainer.addSubview(swipeTrailView)
 
@@ -691,30 +658,26 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
         topBar.frame = CGRect(x: activeX, y: 0, width: activeW, height: barH)
 
-        // Centered with top cushion: [ Pano (iconW) | Emoji (iconW) | Prediction 1 | Prediction 2 ]
+        // Centered with top cushion: [ Pano (iconW) | Prediction 1 | Prediction 2 ]
         let slotH: CGFloat = isLandscape ? 22.0 : 24.0
         let slotY: CGFloat = isLandscape ? 3.0 : 3.5
-        let iconW: CGFloat = activeW < 350 ? 38.0 : 42.0
-        let predAreaX = iconW * 2.0
-        let predSlotW = max(60.0, (activeW - predAreaX) / 2.0)
+        let iconW: CGFloat = activeW < 350 ? 44.0 : 48.0
+        let predSlotW = max(80.0, (activeW - iconW) / 2.0)
 
         slot1Control.frame = CGRect(x: 0, y: slotY, width: iconW, height: slotH)
-        emojiTopButton.frame = CGRect(x: iconW, y: slotY, width: iconW, height: slotH)
-        slot2Control.frame = CGRect(x: predAreaX, y: slotY, width: predSlotW, height: slotH)
-        slot3PanoControl.frame = CGRect(x: predAreaX + predSlotW, y: slotY, width: predSlotW, height: slotH)
+        slot2Control.frame = CGRect(x: iconW, y: slotY, width: predSlotW, height: slotH)
+        slot3PanoControl.frame = CGRect(x: iconW + predSlotW, y: slotY, width: predSlotW, height: slotH)
 
         let divH: CGFloat = isLandscape ? 16 : 18
         let divY = slotY + (slotH - divH) / 2
-        divider0.frame = CGRect(x: round(iconW), y: divY, width: 0.6, height: divH)
-        divider1.frame = CGRect(x: round(predAreaX), y: divY, width: 0.6, height: divH)
-        divider2.frame = CGRect(x: round(predAreaX + predSlotW), y: divY, width: 0.6, height: divH)
+        divider1.frame = CGRect(x: round(iconW), y: divY, width: 0.6, height: divH)
+        divider2.frame = CGRect(x: round(iconW + predSlotW), y: divY, width: 0.6, height: divH)
 
         let contentH = max(112, effectiveH - barH)
         let contentFrame = CGRect(x: activeX, y: barH, width: activeW, height: contentH)
         keyGridContainer.frame = contentFrame
         swipeTrailView.frame = keyGridContainer.bounds
         clipboardPanel.frame = contentFrame
-        emojiPanel.frame = contentFrame
 
         oneHandSidebar.isHidden = !isPortraitOneHanded
         if isPortraitOneHanded {
@@ -973,7 +936,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         topBar.backgroundColor = palette.canvas
         keyGridContainer.backgroundColor = palette.canvas
 
-        divider0.backgroundColor = palette.dividerColor
         divider1.backgroundColor = palette.dividerColor
         divider2.backgroundColor = palette.dividerColor
 
@@ -1152,42 +1114,23 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             }
             return
         }
-        if isShowingClipboard || isShowingEmoji {
+        if isShowingClipboard {
             activeSlots = []
             middlePredictionSlot = nil
             rightPredictionSlot = nil
-            slot1Control.configureIcon(
-                systemName: isShowingClipboard ? "doc.on.clipboard.fill" : "doc.on.clipboard",
-                color: isShowingClipboard ? palette.actionBlue : palette.textPrimary.withAlphaComponent(0.75),
-                pointSize: 16.0,
-                weight: isShowingClipboard ? .semibold : .medium
-            )
+            slot1Control.configureIcon(systemName: "doc.on.clipboard.fill", color: palette.actionBlue, pointSize: 16.5, weight: .semibold)
             slot1Control.isEnabled = true
-            emojiTopButton.configureIcon(
-                systemName: isShowingEmoji ? "face.smiling.fill" : "face.smiling",
-                color: isShowingEmoji ? palette.actionBlue : palette.textPrimary.withAlphaComponent(0.75),
-                pointSize: 16.5,
-                weight: isShowingEmoji ? .semibold : .medium
-            )
-            emojiTopButton.isEnabled = true
-
-            if isShowingClipboard {
-                let count = store.loadClips().count
-                slot2Control.configure(text: count > 0 ? "Pano (\(count))" : "Pano", color: palette.textSecondary, weight: .regular)
-            } else {
-                slot2Control.configure(text: "Emojiler", color: palette.textSecondary, weight: .regular)
-            }
+            let count = store.loadClips().count
+            slot2Control.configure(text: count > 0 ? "Pano (\(count))" : "Pano", color: palette.textSecondary, weight: .regular)
             slot2Control.isEnabled = false
             slot3PanoControl.configure(text: "Kapat", color: palette.textSecondary, weight: .medium)
             slot3PanoControl.isEnabled = true
             return
         }
 
-        // Left icons: Pano + Emoji
-        slot1Control.configureIcon(systemName: "doc.on.clipboard", color: palette.textPrimary.withAlphaComponent(0.82), pointSize: 16.0, weight: .medium)
+        // Left icon is Pano button
+        slot1Control.configureIcon(systemName: "doc.on.clipboard", color: palette.textPrimary.withAlphaComponent(0.82), pointSize: 16.5, weight: .medium)
         slot1Control.isEnabled = true
-        emojiTopButton.configureIcon(systemName: "face.smiling", color: palette.textPrimary.withAlphaComponent(0.82), pointSize: 16.5, weight: .medium)
-        emojiTopButton.isEnabled = true
 
         if settings.predictiveText {
             let slots = pendingSwipeAlternates ?? predictor.predict(beforeInput: currentBeforeContext())
@@ -2173,13 +2116,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         toggleClipboardView()
     }
 
-    @objc private func handleEmojiTopTap() {
-        triggerHaptic()
-        setEmojiVisible(!isShowingEmoji)
-    }
-
     @objc private func handleSlot2Tap() {
-        if isShowingClipboard || isShowingEmoji { return }
+        if isShowingClipboard { return }
         if settings.predictiveText {
             if let slot = middlePredictionSlot {
                 applyPrediction(slot)
@@ -2200,10 +2138,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     @objc private func handleSlot3Tap() {
         if isShowingClipboard {
             setClipboardVisible(false)
-            return
-        }
-        if isShowingEmoji {
-            setEmojiVisible(false)
             return
         }
         if settings.predictiveText {
@@ -2677,26 +2611,11 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private func setClipboardVisible(_ visible: Bool) {
         isShowingClipboard = visible
         if visible {
-            isShowingEmoji = false
-            emojiPanel.isHidden = true
             syncClipboardIfNeeded()
             clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: palette.isLight)
         }
-        keyGridContainer.isHidden = visible || isShowingEmoji
+        keyGridContainer.isHidden = visible
         clipboardPanel.isHidden = !visible
-        keyCallout.hide()
-        refreshAllKeysAndTheme()
-    }
-
-    private func setEmojiVisible(_ visible: Bool) {
-        isShowingEmoji = visible
-        if visible {
-            isShowingClipboard = false
-            clipboardPanel.isHidden = true
-            emojiPanel.reload(background: palette.drawerBackground, isLight: palette.isLight)
-        }
-        keyGridContainer.isHidden = visible || isShowingClipboard
-        emojiPanel.isHidden = !visible
         keyCallout.hide()
         refreshAllKeysAndTheme()
     }

@@ -931,8 +931,8 @@ struct TypingPreferencesTab: View {
     @State private var showingBackupImporter = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "13"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.15"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "14"
         return "v\(ver) (Build \(build))"
     }
 
@@ -1914,8 +1914,8 @@ private struct FullFeaturesGuideSheet: View {
             category: "Türkçe Tahmin ve Kaydırarak Yazma",
             symbol: "face.smiling.fill",
             color: .yellow,
-            title: "Dahili Hızlı Emoji Çekmecesi ve Emoji Tahmini",
-            detail: "Üst bardaki 😊 simgesiyle klavyeden çıkmadan sık kullanılan ve kategorili emojilere ulaşabilir; \"kalp\", \"tebrikler\", \"maşallah\" gibi kelimelerde sağ bölmeden doğrudan emoji seçebilirsiniz."
+            title: "Türkçe Kelimeye Göre Akıllı Emoji Tahmini",
+            detail: "Yazarken \"kalp\", \"tebrikler\", \"maşallah\", \"kahve\" gibi kelimelerde üst sağ öneri bölmesinde uyumlu emojiyi (❤️, 🎉, 🧿, ☕) hazır sunar; tüm emojiler için alttaki sistem tuşunu kullanabilirsiniz."
         ),
         GuideEntry(
             category: "Türkçe Tahmin ve Kaydırarak Yazma",
@@ -2502,6 +2502,16 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.15",
+            build: "Build 14",
+            title: "Sade Üst Şerit & Sistem Emoji Bütünlüğü",
+            highlights: [
+                "Sistemin kendi tam emoji klavyesi alttan doğrudan açıldığı için üst şeritteki gereksiz 😊 emoji ikonu ve çekmecesi kaldırılarak öneri alanı genişletildi.",
+                "Yazı içindeki akıllı Türkçe kelime → emoji önerileri (kalp → ❤️, tebrikler → 🎉, maşallah → 🧿) korundu."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.14",
             build: "Build 13",
             title: "Klavye Açılış Çökme Düzeltmesi (Kritik Kararlılık)",
@@ -2509,7 +2519,7 @@ private struct AppReleaseNote: Identifiable {
                 "İlk açılışta gizli Emoji panelinin boş diziye erişmesi nedeniyle klavyenin devreye girmemesine yol açan hata giderildi.",
                 "iOS eklenti çökme sayacını sıfırlamak için yeni derleme kimliği tanımlandı; toplam klavye RAM izi 20 MB seviyesinde doğrulandı."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.13",
@@ -2595,16 +2605,6 @@ private struct AppReleaseNote: Identifiable {
                 "İlk açılış Hoş Geldiniz tanıtımı ve 4 adımlı kurulum detay menüsü eklendi.",
                 "Tüm sekmelerin sağ üstüne arama destekli ? Özellikler Kılavuzu konuldu.",
                 "Sol alttaki 123 tuşu ele rahat oturacak şekilde yaklaşık iki kat genişletildi."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.05",
-            build: "Build 3",
-            title: "123 Basılı Tut ve Sürükleyerek Noktalama",
-            highlights: [
-                "123 tuşuna basılı tutup parmağı kaldırmadan noktalama işaretine sürükleyip bırakınca işareti yazıp anında harflere dönme özelliği eklendi.",
-                "Sürükleme sırasında #+= üzerinden geçerek ikinci sembol sayfasına erişim sağlandı."
             ],
             isCurrent: false
         )
