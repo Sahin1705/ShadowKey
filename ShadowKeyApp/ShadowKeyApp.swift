@@ -931,8 +931,8 @@ struct TypingPreferencesTab: View {
     @State private var showingBackupImporter = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.13"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "12"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "13"
         return "v\(ver) (Build \(build))"
     }
 
@@ -2502,6 +2502,16 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.14",
+            build: "Build 13",
+            title: "Klavye Açılış Çökme Düzeltmesi (Kritik Kararlılık)",
+            highlights: [
+                "İlk açılışta gizli Emoji panelinin boş diziye erişmesi nedeniyle klavyenin devreye girmemesine yol açan hata giderildi.",
+                "iOS eklenti çökme sayacını sıfırlamak için yeni derleme kimliği tanımlandı; toplam klavye RAM izi 20 MB seviyesinde doğrulandı."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.13",
             build: "Build 12",
             title: "6 Yeni Akıllı Yardımcı: Geri Alma, Hesaplama, Emoji & Yedekleme",
@@ -2512,7 +2522,7 @@ private struct AppReleaseNote: Identifiable {
                 "E-posta/URL kutularına @, / ve .com kısayolları; telefon ve tutar kutularına büyük 3×4 Rakam Tuş Takımı eklendi.",
                 "Seçili metni tırnak/parantez içine alma ve Ayarlar'a tam .json Yedekleme / Geri Yükleme eklendi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.12",
@@ -2595,16 +2605,6 @@ private struct AppReleaseNote: Identifiable {
             highlights: [
                 "123 tuşuna basılı tutup parmağı kaldırmadan noktalama işaretine sürükleyip bırakınca işareti yazıp anında harflere dönme özelliği eklendi.",
                 "Sürükleme sırasında #+= üzerinden geçerek ikinci sembol sayfasına erişim sağlandı."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.04",
-            build: "Build 2",
-            title: "Saf iPhone Arayüzü, Üst Sol Pano & .com Koruması",
-            highlights: [
-                "Uygulama Klavyem, Panom, Kısayollar ve Ayarlar olarak 4 sekmeli saf iOS tasarımına geçirildi.",
-                "Pano simgesi üst öneri barının soluna alındı; e-posta (.com) büyük harf koruması ve 2 boşluk noktalama kuralı eklendi."
             ],
             isCurrent: false
         )

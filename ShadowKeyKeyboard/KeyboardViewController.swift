@@ -734,7 +734,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private func layoutKeys(in size: CGSize) {
         let w = size.width
         let h = size.height
-        guard w > 40, h > 100 else { return }
+        guard w > 40, h > 100, numberButtons.count == 10, row1Buttons.count >= 2 else { return }
 
         // Adaptive margins & gaps across iPad compat (320pt), SE/mini (375pt), Standard/17 (390-402pt), Pro Max (440pt), and Landscape (>500pt)
         let isLandscape = w > 500

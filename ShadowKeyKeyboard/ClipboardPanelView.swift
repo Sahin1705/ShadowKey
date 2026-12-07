@@ -674,12 +674,16 @@ final class EmojiPanelView: UIView {
             tab.frame = CGRect(x: innerLeft + CGFloat(idx) * (tabW + tabGap), y: btnY, width: tabW, height: btnH)
         }
 
-        // Layout Emoji Grid inside scrollView
+        // Layout Emoji Grid inside scrollView (only after reload() has populated emojiButtons)
+        guard !emojiButtons.isEmpty else {
+            scrollView.contentSize = .zero
+            return
+        }
         let cols = w > 500 ? 11 : (w < 340 ? 7 : 8)
         let gridMargin: CGFloat = 6
         let cellW = floor((w - gridMargin * 2) / CGFloat(cols))
         let cellH: CGFloat = h < 170 ? 38 : 42
-        let visibleCount = activeEmojis().count
+        let visibleCount = min(emojiButtons.count, activeEmojis().count)
 
         for i in 0..<visibleCount {
             let r = i / cols

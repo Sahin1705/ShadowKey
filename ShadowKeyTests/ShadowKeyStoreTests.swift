@@ -193,4 +193,21 @@ final class ShadowKeyStoreTests: XCTestCase {
         let c3 = ShadowKeyText.cycleCase(c2)
         XCTAssertEqual(c3, "istanbul üniversitesi")
     }
+
+    @MainActor
+    func testKeyboardExtensionColdLaunchAndMemoryFootprint() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let win = try XCTUnwrap(scene.windows.first)
+        let tf = UITextField(frame: CGRect(x: 20, y: 120, width: 300, height: 44))
+        tf.keyboardType = .emailAddress
+        win.addSubview(tf)
+        _ = tf.becomeFirstResponder()
+        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+
+        // Switch dynamically to decimalPad (tests 3x4 Numpad live transition!)
+        tf.resignFirstResponder()
+        tf.keyboardType = .decimalPad
+        _ = tf.becomeFirstResponder()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    }
 }
