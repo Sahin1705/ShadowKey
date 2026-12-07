@@ -129,6 +129,7 @@ public struct ShadowKeySettings: Codable, Equatable, Sendable {
     public var smartKeyHitbox: Bool = true
     public var longPressSymbols: Bool = true
     public var showSymbolHints: Bool = false
+    public var showSpacebarLabel: Bool = true
     public var oneHandedMode: OneHandedMode = .off
     public var theme: KeyboardTheme = .pureOLED
     public var heightPreset: HeightPreset = .standard
@@ -151,6 +152,7 @@ public struct ShadowKeySettings: Codable, Equatable, Sendable {
         smartKeyHitbox = try c.decodeIfPresent(Bool.self, forKey: .smartKeyHitbox) ?? true
         longPressSymbols = try c.decodeIfPresent(Bool.self, forKey: .longPressSymbols) ?? true
         showSymbolHints = try c.decodeIfPresent(Bool.self, forKey: .showSymbolHints) ?? false
+        showSpacebarLabel = try c.decodeIfPresent(Bool.self, forKey: .showSpacebarLabel) ?? true
         oneHandedMode = try c.decodeIfPresent(OneHandedMode.self, forKey: .oneHandedMode) ?? .off
         theme = try c.decodeIfPresent(KeyboardTheme.self, forKey: .theme) ?? .pureOLED
         heightPreset = try c.decodeIfPresent(HeightPreset.self, forKey: .heightPreset) ?? .standard

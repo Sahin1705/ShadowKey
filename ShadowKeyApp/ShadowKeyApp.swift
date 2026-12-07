@@ -43,7 +43,6 @@ final class AppViewModel: ObservableObject {
     @Published var clips: [ClipItem] = []
     @Published var shortcuts: [TextShortcut] = []
     @Published var isKeyboardEnabled = false
-    @Published var hasExtraSystemKeyboards = false
     @Published var toastMessage: String?
 
     private let store = ShadowKeyStore.shared
@@ -103,13 +102,6 @@ final class AppViewModel: ObservableObject {
         isKeyboardEnabled = modes.contains { mode in
             guard let id = mode.value(forKey: "identifier") as? String else { return false }
             return id.contains("com.sahin.shadowkey")
-        }
-        hasExtraSystemKeyboards = modes.contains { mode in
-            let id = ((mode.value(forKey: "identifier") as? String) ?? "").lowercased()
-            let lang = (mode.primaryLanguage ?? "").lowercased()
-            if id.contains("com.sahin.shadowkey") { return false }
-            if id.contains("emoji") || lang.contains("emoji") { return false }
-            return true
         }
     }
 
@@ -396,16 +388,6 @@ struct HomeKeyboardTab: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
-            }
-
-            if vm.hasExtraSystemKeyboards {
-                Section {
-                    BuiltInKeyboardInfoBox(actionTitle: "Klavye Ayarlarını Aç") {
-                        vm.openSystemSettings()
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                }
             }
         } else {
             Section {
@@ -840,6 +822,15 @@ struct KeyboardBoothTab: View {
                     ) {
                         vm.playSelectionTap()
                         vm.settings.showNumberRow.toggle()
+                    }
+
+                    boothQuickToggle(
+                        title: "Boşlukta NumBoard",
+                        icon: "space",
+                        isOn: vm.settings.showSpacebarLabel
+                    ) {
+                        vm.playSelectionTap()
+                        vm.settings.showSpacebarLabel.toggle()
                     }
 
                     boothQuickToggle(
@@ -1298,8 +1289,8 @@ struct TypingPreferencesTab: View {
     @State private var showingBackupImporter = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.21"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "20"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.22"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "21"
         return "v\(ver) (Build \(build))"
     }
 
@@ -1396,6 +1387,14 @@ struct TypingPreferencesTab: View {
                         title: "Üstte Rakam Satırı (1–0)",
                         subtitle: "Harflerin üstünde her zaman rakam tuşlarını gösterir",
                         isOn: $vm.settings.showNumberRow
+                    )
+
+                    AppleSettingToggleRow(
+                        symbol: "space",
+                        color: .indigo,
+                        title: "Boşluk Tuşunda NumBoard Yazısı",
+                        subtitle: "Boşluk çubuğunun ortasında silik NumBoard imzasını gösterir",
+                        isOn: $vm.settings.showSpacebarLabel
                     )
 
                     AppleSettingToggleRow(
@@ -1859,6 +1858,7 @@ private struct HelpToolbarButton: View {
 private struct WelcomeOnboardingView: View {
     @ObservedObject var vm: AppViewModel
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("shadowkey.dismissedSetupLoopTip.v1") private var dismissedSetupLoopTip = false
     @State private var step: OnboardingStep
     let onFinish: () -> Void
 
@@ -2049,12 +2049,17 @@ private struct WelcomeOnboardingView: View {
                     )
                 }
 
-                Section {
-                    BuiltInKeyboardInfoBox(actionTitle: nil, onAction: nil)
+                if !vm.isKeyboardEnabled || !dismissedSetupLoopTip {
+                    Section {
+                        BuiltInKeyboardInfoBox(
+                            actionTitle: vm.isKeyboardEnabled ? "Tamam, Yalnızca İkisi Ekli (Gizle)" : nil,
+                            onAction: vm.isKeyboardEnabled ? { dismissedSetupLoopTip = true } : nil
+                        )
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
-                } header: {
-                    Text("Önemli Kurulum Uyarısı")
+                    } header: {
+                        Text("Kurulum İpucu")
+                    }
                 }
 
                 Section {
@@ -2498,16 +2503,16 @@ private struct BuiltInKeyboardInfoBox: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "info.circle.fill")
                     .font(.title3)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.blue)
                     .padding(.top, 1)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Yalnızca NumBoard ve Emoji Bırakın")
+                    Text("İpucu: Yalnızca NumBoard ve Emoji Bırakın")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text("Ayarlar → Genel → Klavye → Klavyeler → Düzenle menüsünden iOS'un kendi yerleşik Türkçe/İngilizce klavyesini silin. Diğer klavyeler açık kalırsa klavye geçişi sürekli döngüye girip karışabilir.")
+                    Text("Klavye geçişinin döngüye girmemesi için Ayarlar → Genel → Klavye → Klavyeler menüsünde iOS yerleşik klavyesini silip yalnızca NumBoard ve Emoji bırakmanız önerilir.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2533,22 +2538,22 @@ private struct BuiltInKeyboardInfoBox: View {
             if let actionTitle, let onAction {
                 Button(action: onAction) {
                     HStack(spacing: 5) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption.weight(.bold))
                         Text(actionTitle)
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption2.weight(.bold))
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.blue)
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.blue.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.orange.opacity(0.30), lineWidth: 0.8)
+                .strokeBorder(Color.blue.opacity(0.24), lineWidth: 0.8)
         )
     }
 
@@ -2998,6 +3003,16 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.22",
+            build: "Build 21",
+            title: "Boşlukta NumBoard İmzası & Kurulum İpucu Düzeltmesi",
+            highlights: [
+                "Boşluk tuşunun ortasına zarif, silik 'NumBoard' imzası eklendi; Ayarlar ve Kabin içinden tek dokunuşla canlı açılıp kapatılabilir.",
+                "iOS'un şifre alanları için arka planda tuttuğu gizli sistem klavyesi nedeniyle yerleşik klavye silinmiş olsa bile çıkan yanlış uyarı kaldırıldı; kurulum notu sakin bilgi kartına ve gizlenebilir yapıya geçirildi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.21",
             build: "Build 20",
             title: "Canlı Deneme Kabini, Anlık Boyutlandırma & İmleç Kaydırma Düzeltmesi",
@@ -3006,7 +3021,7 @@ private struct AppReleaseNote: Identifiable {
                 "Kabin içinde klavye açık kalırken milimetrik yükseklik sürgüsü (-24…+30 pt), tek el yaslama, renk teması, rakam satırı, alan türü (Yazı / Rakam / E-posta / Şifre) ve canlı DKS hız ölçer eklendi.",
                 "Boşluk tuşuyla kelimeler arasında imleç kaydırıp bırakınca araya istenmeyen boşluk veya düzeltme ekleyen dokunma yarış hatası tamamen giderildi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.20",
@@ -3095,17 +3110,6 @@ private struct AppReleaseNote: Identifiable {
                 "Üst bara dahili hızlı 😊 Emoji çekmecesi ve Türkçe kelimeye göre emoji önerisi eklendi.",
                 "E-posta/URL kutularına @, / ve .com kısayolları; telefon ve tutar kutularına büyük 3×4 Rakam Tuş Takımı eklendi.",
                 "Seçili metni tırnak/parantez içine alma ve Ayarlar'a tam .json Yedekleme / Geri Yükleme eklendi."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.12",
-            build: "Build 11",
-            title: "277.000 Kelimelik Dev Türkçe Hazne & İkili Cümle Tahmini",
-            highlights: [
-                "Yerleşik Türkçe kelime haznesi 50.000 kelimeden 277.077 kelimeye (resmi TDK sözlüğü + konuşma frekansı sıralı çekimli kelimeler + 81 il) çıkarıldı; bellek eşleme (mmap) sayesinde ek RAM yükü sıfıra yakın tutuldu.",
-                "Sonraki kelime tahmini için 140'tan fazla günlük konuşma ikili kelime (bigram) bağlamı ve yeni WhatsApp kısaltmaları eklendi.",
-                "Kişisel öğrenme hafızası kapasitesi 5.000 kelimeden 15.000 kelimeye ve 8.000 ikili cümle bağlamına yükseltildi."
             ],
             isCurrent: false
         )

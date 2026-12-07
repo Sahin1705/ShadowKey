@@ -1137,13 +1137,15 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         styleSpecialKey(modeButton, invertedCapsLock: false)
         updateRow4ContextKeys()
 
-        spaceButton.text = (page == .numberPad) ? "␣" : nil
-        spaceButton.font = .systemFont(ofSize: page == .numberPad ? 18 : 14, weight: .medium)
+        spaceButton.text = currentSpacebarTitle
+        spaceButton.font = .systemFont(ofSize: page == .numberPad ? 18 : 13.5, weight: .medium)
 
         spaceButton.normalColor = palette.keyNormal
         spaceButton.pressedColor = palette.keyPressed
         spaceButton.backgroundColor = palette.keyNormal
-        spaceButton.foregroundColor = palette.textSecondary
+        spaceButton.foregroundColor = (page == .numberPad)
+            ? palette.textSecondary
+            : palette.textPrimary.withAlphaComponent(palette.isLight ? 0.23 : 0.25)
         spaceButton.layer.borderWidth = palette.keyBorderWidth
         spaceButton.layer.borderColor = palette.keyBorderColor
         spaceCornerBadge.textColor = palette.textPrimary.withAlphaComponent(0.42)
@@ -2572,8 +2574,15 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
     }
 
+    private var currentSpacebarTitle: String? {
+        if isTrackpadMode { return nil }
+        if page == .numberPad { return "␣" }
+        return settings.showSpacebarLabel ? "NumBoard" : nil
+    }
+
     private func enterTrackpadVisuals() {
         spaceCornerBadge.isHidden = true
+        spaceButton.text = nil
         UIView.animate(withDuration: 0.12) {
             for sub in self.keyGridContainer.subviews where sub !== self.spaceButton {
                 sub.alpha = 0.16
@@ -2583,6 +2592,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     private func exitTrackpadVisuals() {
         spaceCornerBadge.isHidden = (page == .numberPad)
+        spaceButton.text = currentSpacebarTitle
         UIView.animate(withDuration: 0.14) {
             for sub in self.keyGridContainer.subviews {
                 sub.alpha = 1.0
