@@ -35,109 +35,172 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         let actionBlue: UIColor
 
         static func make(for theme: KeyboardTheme, systemDark: Bool = true) -> Palette {
-            let resolved: KeyboardTheme = (theme == .iosAuto) ? (systemDark ? .iosDark : .iosLight) : theme
-            switch resolved {
-            case .iosDark, .iosAuto:
-                // Use native Liquid Glass platter when host iPhone is also in Dark Mode; otherwise draw rounded RGB(47,47,48) backdrop so white text never sits on a light host platter
-                let useNativeGlass = systemDark
-                return Palette(
-                    isLight: false,
-                    usesSystemGlassPlatter: useNativeGlass,
-                    canvas: useNativeGlass ? .clear : UIColor(red: 0.184, green: 0.184, blue: 0.190, alpha: 1.0),
-                    drawerBackground: UIColor(red: 0.145, green: 0.145, blue: 0.152, alpha: 0.97),
-                    keyNormal: useNativeGlass ? UIColor(white: 1.0, alpha: 0.21) : UIColor(white: 0.348, alpha: 1.0),
-                    keyPressed: useNativeGlass ? UIColor(white: 1.0, alpha: 0.38) : UIColor(white: 0.47, alpha: 1.0),
-                    keySpecial: useNativeGlass ? UIColor(white: 1.0, alpha: 0.21) : UIColor(white: 0.348, alpha: 1.0),
-                    keyBorderWidth: 0,
-                    keyBorderColor: UIColor.clear.cgColor,
-                    keyShadowOpacity: 0,
-                    textPrimary: .white,
-                    textSecondary: UIColor(white: 1.0, alpha: 0.64),
-                    dividerColor: UIColor(white: 1.0, alpha: 0.15),
-                    pillBackground: UIColor(white: 1.0, alpha: 0.16),
-                    pillHighlighted: UIColor(white: 1.0, alpha: 0.30),
-                    actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
-                )
-            case .iosLight:
-                // Only use transparent system platter when host iPhone is actually in Light Mode; when previewing Light inside Dark Mode, provide authentic #D4D6DB light backdrop + #AEB3BE special keys
-                let useNativeGlass = !systemDark
-                return Palette(
-                    isLight: true,
-                    usesSystemGlassPlatter: useNativeGlass,
-                    canvas: useNativeGlass ? .clear : UIColor(red: 0.831, green: 0.839, blue: 0.859, alpha: 1.0),
-                    drawerBackground: UIColor(red: 0.918, green: 0.922, blue: 0.937, alpha: 0.98),
-                    keyNormal: useNativeGlass ? UIColor(white: 1.0, alpha: 0.92) : .white,
-                    keyPressed: UIColor(red: 0.78, green: 0.80, blue: 0.84, alpha: 1.0),
-                    keySpecial: useNativeGlass
-                        ? UIColor(red: 0.682, green: 0.702, blue: 0.745, alpha: 0.76)
-                        : UIColor(red: 0.682, green: 0.702, blue: 0.745, alpha: 1.0),
-                    keyBorderWidth: 0,
-                    keyBorderColor: UIColor.clear.cgColor,
-                    keyShadowOpacity: 0.18,
-                    textPrimary: .black,
-                    textSecondary: UIColor(white: 0.0, alpha: 0.56),
-                    dividerColor: UIColor(white: 0.0, alpha: 0.14),
-                    pillBackground: UIColor(white: 0.0, alpha: 0.08),
-                    pillHighlighted: UIColor(white: 0.0, alpha: 0.18),
-                    actionBlue: UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1)
-                )
-            case .pureOLED:
-                return Palette(
-                    isLight: false,
-                    usesSystemGlassPlatter: false,
-                    canvas: .black,
-                    drawerBackground: .black,
-                    keyNormal: UIColor(white: 0.135, alpha: 1),
-                    keyPressed: UIColor(white: 0.26, alpha: 1),
-                    keySpecial: UIColor(white: 0.135, alpha: 1),
-                    keyBorderWidth: 0,
-                    keyBorderColor: UIColor.clear.cgColor,
-                    keyShadowOpacity: 0,
-                    textPrimary: .white,
-                    textSecondary: UIColor(white: 0.66, alpha: 1),
-                    dividerColor: UIColor(white: 0.20, alpha: 1),
-                    pillBackground: UIColor(white: 0.13, alpha: 1),
-                    pillHighlighted: UIColor(white: 0.25, alpha: 1),
-                    actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
-                )
-            case .minimalOLED:
-                return Palette(
-                    isLight: false,
-                    usesSystemGlassPlatter: systemDark,
-                    canvas: .black,
-                    drawerBackground: systemDark ? UIColor(white: 0.10, alpha: 0.96) : .black,
-                    keyNormal: .clear,
-                    keyPressed: UIColor(white: 1.0, alpha: 0.18),
-                    keySpecial: .clear,
-                    keyBorderWidth: 0,
-                    keyBorderColor: UIColor.clear.cgColor,
-                    keyShadowOpacity: 0,
-                    textPrimary: UIColor(white: 0.96, alpha: 1),
-                    textSecondary: UIColor(white: 0.62, alpha: 1),
-                    dividerColor: UIColor(white: 1.0, alpha: 0.14),
-                    pillBackground: UIColor(white: 1.0, alpha: 0.12),
-                    pillHighlighted: UIColor(white: 1.0, alpha: 0.22),
-                    actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
-                )
+            // Every style blends 100% onto iOS 27's native Liquid Glass outer capsule (usesSystemGlassPlatter = true),
+            // adapting its keycaps to systemDark so a contrasting outer frame or top/bottom stripe can NEVER appear.
+            switch theme {
+            case .iosAuto:
+                if systemDark {
+                    return Palette(
+                        isLight: false,
+                        usesSystemGlassPlatter: true,
+                        canvas: .clear,
+                        drawerBackground: UIColor(red: 0.145, green: 0.145, blue: 0.152, alpha: 0.97),
+                        keyNormal: UIColor(white: 1.0, alpha: 0.21),
+                        keyPressed: UIColor(white: 1.0, alpha: 0.38),
+                        keySpecial: UIColor(white: 1.0, alpha: 0.21),
+                        keyBorderWidth: 0,
+                        keyBorderColor: UIColor.clear.cgColor,
+                        keyShadowOpacity: 0,
+                        textPrimary: .white,
+                        textSecondary: UIColor(white: 1.0, alpha: 0.64),
+                        dividerColor: UIColor(white: 1.0, alpha: 0.15),
+                        pillBackground: UIColor(white: 1.0, alpha: 0.16),
+                        pillHighlighted: UIColor(white: 1.0, alpha: 0.30),
+                        actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
+                    )
+                } else {
+                    return Palette(
+                        isLight: true,
+                        usesSystemGlassPlatter: true,
+                        canvas: .clear,
+                        drawerBackground: UIColor(red: 0.918, green: 0.922, blue: 0.937, alpha: 0.98),
+                        keyNormal: UIColor(white: 1.0, alpha: 0.92),
+                        keyPressed: UIColor(red: 0.78, green: 0.80, blue: 0.84, alpha: 0.95),
+                        keySpecial: UIColor(red: 0.682, green: 0.702, blue: 0.745, alpha: 0.76),
+                        keyBorderWidth: 0,
+                        keyBorderColor: UIColor.clear.cgColor,
+                        keyShadowOpacity: 0.18,
+                        textPrimary: .black,
+                        textSecondary: UIColor(white: 0.0, alpha: 0.56),
+                        dividerColor: UIColor(white: 0.0, alpha: 0.14),
+                        pillBackground: UIColor(white: 0.0, alpha: 0.08),
+                        pillHighlighted: UIColor(white: 0.0, alpha: 0.18),
+                        actionBlue: UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1)
+                    )
+                }
+
             case .softGraphite:
-                return Palette(
-                    isLight: false,
-                    usesSystemGlassPlatter: systemDark,
-                    canvas: UIColor(red: 0.11, green: 0.11, blue: 0.125, alpha: 1),
-                    drawerBackground: UIColor(red: 0.11, green: 0.11, blue: 0.125, alpha: 0.97),
-                    keyNormal: systemDark ? UIColor(white: 0.07, alpha: 0.56) : UIColor(white: 0.21, alpha: 1),
-                    keyPressed: systemDark ? UIColor(white: 1.0, alpha: 0.26) : UIColor(white: 0.34, alpha: 1),
-                    keySpecial: systemDark ? UIColor(white: 0.07, alpha: 0.56) : UIColor(white: 0.21, alpha: 1),
-                    keyBorderWidth: 0,
-                    keyBorderColor: UIColor.clear.cgColor,
-                    keyShadowOpacity: 0,
-                    textPrimary: .white,
-                    textSecondary: UIColor(white: 0.70, alpha: 1),
-                    dividerColor: UIColor(white: 1.0, alpha: 0.15),
-                    pillBackground: UIColor(white: 0.18, alpha: 1),
-                    pillHighlighted: UIColor(white: 0.30, alpha: 1),
-                    actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
-                )
+                if systemDark {
+                    return Palette(
+                        isLight: false,
+                        usesSystemGlassPlatter: true,
+                        canvas: .clear,
+                        drawerBackground: UIColor(red: 0.11, green: 0.115, blue: 0.13, alpha: 0.97),
+                        keyNormal: UIColor(red: 0.05, green: 0.06, blue: 0.08, alpha: 0.56),
+                        keyPressed: UIColor(white: 1.0, alpha: 0.28),
+                        keySpecial: UIColor(red: 0.05, green: 0.06, blue: 0.08, alpha: 0.56),
+                        keyBorderWidth: 0.5,
+                        keyBorderColor: UIColor(white: 1.0, alpha: 0.07).cgColor,
+                        keyShadowOpacity: 0,
+                        textPrimary: .white,
+                        textSecondary: UIColor(white: 1.0, alpha: 0.68),
+                        dividerColor: UIColor(white: 1.0, alpha: 0.15),
+                        pillBackground: UIColor(white: 1.0, alpha: 0.14),
+                        pillHighlighted: UIColor(white: 1.0, alpha: 0.26),
+                        actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
+                    )
+                } else {
+                    return Palette(
+                        isLight: true,
+                        usesSystemGlassPlatter: true,
+                        canvas: .clear,
+                        drawerBackground: UIColor(red: 0.89, green: 0.90, blue: 0.92, alpha: 0.98),
+                        keyNormal: UIColor(red: 0.94, green: 0.95, blue: 0.97, alpha: 0.94),
+                        keyPressed: UIColor(red: 0.72, green: 0.75, blue: 0.80, alpha: 0.95),
+                        keySpecial: UIColor(red: 0.60, green: 0.63, blue: 0.69, alpha: 0.80),
+                        keyBorderWidth: 0.5,
+                        keyBorderColor: UIColor(white: 0.0, alpha: 0.08).cgColor,
+                        keyShadowOpacity: 0.16,
+                        textPrimary: UIColor(red: 0.08, green: 0.09, blue: 0.12, alpha: 1),
+                        textSecondary: UIColor(white: 0.0, alpha: 0.58),
+                        dividerColor: UIColor(white: 0.0, alpha: 0.14),
+                        pillBackground: UIColor(white: 0.0, alpha: 0.09),
+                        pillHighlighted: UIColor(white: 0.0, alpha: 0.18),
+                        actionBlue: UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1)
+                    )
+                }
+
+            case .minimalOLED:
+                if systemDark {
+                    return Palette(
+                        isLight: false,
+                        usesSystemGlassPlatter: true,
+                        canvas: .clear,
+                        drawerBackground: UIColor(white: 0.10, alpha: 0.96),
+                        keyNormal: .clear,
+                        keyPressed: UIColor(white: 1.0, alpha: 0.18),
+                        keySpecial: .clear,
+                        keyBorderWidth: 0,
+                        keyBorderColor: UIColor.clear.cgColor,
+                        keyShadowOpacity: 0,
+                        textPrimary: UIColor(white: 0.96, alpha: 1),
+                        textSecondary: UIColor(white: 0.62, alpha: 1),
+                        dividerColor: UIColor(white: 1.0, alpha: 0.14),
+                        pillBackground: UIColor(white: 1.0, alpha: 0.12),
+                        pillHighlighted: UIColor(white: 1.0, alpha: 0.22),
+                        actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
+                    )
+                } else {
+                    return Palette(
+                        isLight: true,
+                        usesSystemGlassPlatter: true,
+                        canvas: .clear,
+                        drawerBackground: UIColor(white: 0.93, alpha: 0.97),
+                        keyNormal: .clear,
+                        keyPressed: UIColor(white: 0.0, alpha: 0.10),
+                        keySpecial: .clear,
+                        keyBorderWidth: 0,
+                        keyBorderColor: UIColor.clear.cgColor,
+                        keyShadowOpacity: 0,
+                        textPrimary: UIColor(white: 0.08, alpha: 1),
+                        textSecondary: UIColor(white: 0.0, alpha: 0.55),
+                        dividerColor: UIColor(white: 0.0, alpha: 0.13),
+                        pillBackground: UIColor(white: 0.0, alpha: 0.07),
+                        pillHighlighted: UIColor(white: 0.0, alpha: 0.16),
+                        actionBlue: UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1)
+                    )
+                }
+
+            case .pureOLED:
+                if systemDark {
+                    return Palette(
+                        isLight: false,
+                        usesSystemGlassPlatter: true,
+                        canvas: .clear,
+                        drawerBackground: UIColor(white: 0.04, alpha: 0.97),
+                        keyNormal: UIColor(white: 0.02, alpha: 0.82),
+                        keyPressed: UIColor(white: 0.24, alpha: 0.92),
+                        keySpecial: UIColor(white: 0.07, alpha: 0.76),
+                        keyBorderWidth: 0.6,
+                        keyBorderColor: UIColor(white: 1.0, alpha: 0.11).cgColor,
+                        keyShadowOpacity: 0,
+                        textPrimary: .white,
+                        textSecondary: UIColor(white: 1.0, alpha: 0.70),
+                        dividerColor: UIColor(white: 1.0, alpha: 0.16),
+                        pillBackground: UIColor(white: 1.0, alpha: 0.14),
+                        pillHighlighted: UIColor(white: 1.0, alpha: 0.26),
+                        actionBlue: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1)
+                    )
+                } else {
+                    return Palette(
+                        isLight: true,
+                        usesSystemGlassPlatter: true,
+                        canvas: .clear,
+                        drawerBackground: UIColor(white: 0.95, alpha: 0.98),
+                        keyNormal: .white,
+                        keyPressed: UIColor(red: 0.76, green: 0.78, blue: 0.83, alpha: 1.0),
+                        keySpecial: UIColor(red: 0.64, green: 0.66, blue: 0.71, alpha: 0.88),
+                        keyBorderWidth: 0.6,
+                        keyBorderColor: UIColor(white: 0.0, alpha: 0.14).cgColor,
+                        keyShadowOpacity: 0.22,
+                        textPrimary: .black,
+                        textSecondary: UIColor(white: 0.0, alpha: 0.60),
+                        dividerColor: UIColor(white: 0.0, alpha: 0.16),
+                        pillBackground: UIColor(white: 0.0, alpha: 0.09),
+                        pillHighlighted: UIColor(white: 0.0, alpha: 0.18),
+                        actionBlue: UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1)
+                    )
+                }
             }
         }
     }
@@ -146,7 +209,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private lazy var predictor = TurkishPredictor(store: store)
     private let swipeDecoder = TurkishSwipeDecoder()
     private var settings = ShadowKeySettings()
-    private var palette = Palette.make(for: .pureOLED)
+    private var palette = Palette.make(for: .iosAuto)
+    private var lastObservedDarkAppearance: Bool?
 
     private var page: Page = .letters
     private var shiftMode: ShiftMode = .shifted
@@ -176,7 +240,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private let oneHandSwapControl = PillActionControl()
 
     private let canvasView = PassthroughTopView()
-    private let platterBackdropView = UIView()
     private var canvasHeightConstraint: NSLayoutConstraint?
 
     // Top Bar: [ Pano | Dismiss Keyboard | Prediction 1 | Prediction 2 ]
@@ -309,7 +372,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         inputView?.allowsSelfSizing = true
 
         settings = store.loadSettings()
-        palette = Palette.make(for: settings.theme, systemDark: isSystemDarkAppearance)
+        let darkNow = isSystemDarkAppearance
+        lastObservedDarkAppearance = darkNow
+        palette = Palette.make(for: settings.theme, systemDark: darkNow)
 
         buildHierarchy()
         updateDesiredHeight()
@@ -372,7 +437,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         guard updated != settings else { return }
         let prevHeight = desiredTotalHeight()
         settings = updated
-        palette = Palette.make(for: settings.theme, systemDark: isSystemDarkAppearance)
+        let darkNow = isSystemDarkAppearance
+        lastObservedDarkAppearance = darkNow
+        palette = Palette.make(for: settings.theme, systemDark: darkNow)
         prepareHaptics()
         let nextHeight = desiredTotalHeight()
         if abs(nextHeight - prevHeight) > 0.5 {
@@ -392,7 +459,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         settings = store.loadSettings()
         syncClipboardIfNeeded()
         predictor.reloadMemory()
-        palette = Palette.make(for: settings.theme, systemDark: isSystemDarkAppearance)
+        let darkNow = isSystemDarkAppearance
+        lastObservedDarkAppearance = darkNow
+        palette = Palette.make(for: settings.theme, systemDark: darkNow)
         lastObservedKeyboardType = nil
         userManuallyExitedNumberPad = false
         syncKeyboardTypeIfNeeded()
@@ -462,10 +531,22 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
            textDocumentProxy.documentContextBeforeInput?.hasSuffix(cycled) != true {
             lastCaseCycledText = nil
         }
+        syncSystemAppearanceIfNeeded()
         syncKeyboardTypeIfNeeded()
         updateAutoShiftState()
         updateReturnKeyAppearance()
         schedulePredictionsRefresh()
+    }
+
+    private func syncSystemAppearanceIfNeeded() {
+        let darkNow = isSystemDarkAppearance
+        guard lastObservedDarkAppearance != darkNow else { return }
+        lastObservedDarkAppearance = darkNow
+        palette = Palette.make(for: settings.theme, systemDark: darkNow)
+        refreshAllKeysAndTheme()
+        if isShowingClipboard {
+            clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: palette.isLight)
+        }
     }
 
     public override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -486,11 +567,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         canvasView.isMultipleTouchEnabled = true
         canvasView.clipsToBounds = false
         hostView.addSubview(canvasView)
-
-        platterBackdropView.isUserInteractionEnabled = false
-        platterBackdropView.layer.cornerRadius = 22
-        platterBackdropView.layer.cornerCurve = .continuous
-        canvasView.addSubview(platterBackdropView)
 
         let hc = canvasView.heightAnchor.constraint(equalToConstant: desiredTotalHeight())
         hc.priority = UILayoutPriority(999)
@@ -718,7 +794,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         guard w > 40, hostH > 40 else { return }
 
         let effectiveH = min(hostH, 355)
-        platterBackdropView.frame = CGRect(x: 3, y: 2, width: max(0, w - 6), height: max(0, effectiveH - 3))
         let isLandscape = w > 500
         let barH = activeTopBarHeight(forWidth: w)
 
@@ -1015,10 +1090,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
         canvasView.isOpaque = false
         canvasView.backgroundColor = .clear
-        platterBackdropView.isHidden = palette.usesSystemGlassPlatter
-        platterBackdropView.backgroundColor = palette.usesSystemGlassPlatter ? .clear : palette.canvas
         topBar.backgroundColor = .clear
-        // Tiny alpha=0.015 keeps 100% seamless glass look while preventing iOS BackBoardd from dropping inter-key gap touches
+        // Tiny alpha=0.015 keeps 100% seamless Liquid Glass look while preventing iOS BackBoardd from dropping inter-key gap touches
         keyGridContainer.backgroundColor = UIColor(white: 0.5, alpha: 0.015)
 
         divider0.backgroundColor = palette.dividerColor

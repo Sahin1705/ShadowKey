@@ -33,8 +33,13 @@ final class ShadowKeyStoreTests: XCTestCase {
 
         let legacyJSON = Data("{\"theme\":\"pureOLED\",\"heightPreset\":\"standard\"}".utf8)
         let decodedLegacy = try? JSONDecoder().decode(ShadowKeySettings.self, from: legacyJSON)
+        XCTAssertEqual(decodedLegacy?.theme, .pureOLED)
         XCTAssertEqual(decodedLegacy?.heightOffset, 0)
         XCTAssertEqual(decodedLegacy?.showSpacebarLabel, true)
+
+        let retiredThemeJSON = Data("{\"theme\":\"iosDark\"}".utf8)
+        let migratedTheme = try? JSONDecoder().decode(ShadowKeySettings.self, from: retiredThemeJSON)
+        XCTAssertEqual(migratedTheme?.theme, .iosAuto)
 
         // 1 space + punctuation -> snaps onto end of word ("gidelim mi? ")
         let snapQ = ShadowKeyText.smartInsert("?", before: "yemeğe gidelim mi ")

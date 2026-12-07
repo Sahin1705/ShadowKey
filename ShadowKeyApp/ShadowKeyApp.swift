@@ -229,6 +229,7 @@ struct RootTabView: View {
     @AppStorage("shadowkey.hasCompletedOnboarding.v1") private var hasCompletedOnboarding = false
 
     @State private var selectedTab = 0
+    @State private var boothColorOverride: ColorScheme? = nil
     @State private var showingFullGuide = false
     @State private var onboardingInitialStep: OnboardingStep?
 
@@ -246,7 +247,11 @@ struct RootTabView: View {
                 }
                 .tag(0)
 
-                KeyboardBoothTab(vm: vm, onOpenGuide: { showingFullGuide = true })
+                KeyboardBoothTab(
+                    vm: vm,
+                    previewColorScheme: $boothColorOverride,
+                    onOpenGuide: { showingFullGuide = true }
+                )
                     .tabItem {
                         Label("Kabin", systemImage: "slider.horizontal.below.rectangle")
                     }
@@ -293,6 +298,12 @@ struct RootTabView: View {
                 .padding(.top, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .allowsHitTesting(false)
+            }
+        }
+        .preferredColorScheme(selectedTab == 1 ? boothColorOverride : nil)
+        .onChange(of: selectedTab) { _, newTab in
+            if newTab != 1 && boothColorOverride != nil {
+                boothColorOverride = nil
             }
         }
         .onAppear {
@@ -483,9 +494,9 @@ struct HomeKeyboardTab: View {
             }
             .padding(.vertical, 6)
         } header: {
-            Text("Klavye Rengi")
+            Text("Tuş Stili (Gündüz & Gece Uyumlu)")
         } footer: {
-            Text("Gözünüze en rahat gelen görünümü seçmek için üzerine dokunun.")
+            Text("Tüm stiller iPhone'un Açık/Koyu moduyla tek parça çalışır; dış çerçeveyle renk farkı oluşturmaz.")
         }
     }
 
@@ -559,6 +570,7 @@ struct HomeKeyboardTab: View {
 
 struct KeyboardBoothTab: View {
     @ObservedObject var vm: AppViewModel
+    @Binding var previewColorScheme: ColorScheme?
     let onOpenGuide: () -> Void
 
     enum BoothInputMode: String, CaseIterable, Identifiable {
@@ -645,6 +657,12 @@ struct KeyboardBoothTab: View {
                         focusedMode = selectedMode
                     }
                 }
+            }
+            .onDisappear {
+                if previewColorScheme != nil {
+                    previewColorScheme = nil
+                }
+                applyWindowInterfaceStyle(nil)
             }
             .onChange(of: boothText) { _, newValue in
                 updateWPM(for: newValue)
@@ -778,6 +796,40 @@ struct KeyboardBoothTab: View {
 
     private var liveOneHandAndAppearanceCard: some View {
         VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                ForEach([
+                    (nil as ColorScheme?, "Sistem", "circle.lefthalf.filled"),
+                    (.light as ColorScheme?, "Gündüz", "sun.max.fill"),
+                    (.dark as ColorScheme?, "Gece", "moon.stars.fill")
+                ], id: \.1) { scheme, label, icon in
+                    let active = (previewColorScheme == scheme)
+                    Button {
+                        vm.playSelectionTap()
+                        previewColorScheme = scheme
+                        applyWindowInterfaceStyle(scheme)
+                        // Nudge keyboard session so RemoteKeyboardWindow outer capsule updates in lockstep
+                        if let currentFocus = focusedMode {
+                            focusedMode = nil
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                                focusedMode = currentFocus
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: icon)
+                                .font(.caption2.weight(.bold))
+                            Text(label)
+                                .font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(active ? .white : .primary)
+                        .background(active ? Color.indigo : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
             HStack(spacing: 8) {
                 ChoicePillButton(title: "Sol El", icon: "chevron.left", isSelected: vm.settings.oneHandedMode == .left) {
                     vm.playSelectionTap()
@@ -882,6 +934,22 @@ struct KeyboardBoothTab: View {
             .background(isOn ? Color.indigo : Color(.tertiarySystemFill), in: Capsule())
         }
         .buttonStyle(.plain)
+    }
+
+    private func applyWindowInterfaceStyle(_ scheme: ColorScheme?) {
+        let style: UIUserInterfaceStyle
+        switch scheme {
+        case .light: style = .light
+        case .dark: style = .dark
+        case nil: style = .unspecified
+        @unknown default: style = .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for win in ws.windows {
+                win.overrideUserInterfaceStyle = style
+            }
+        }
     }
 
     private func updateWPM(for text: String) {
@@ -1289,8 +1357,8 @@ struct TypingPreferencesTab: View {
     @State private var showingBackupImporter = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.23"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "22"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.24"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "23"
         return "v\(ver) (Build \(build))"
     }
 
@@ -2384,8 +2452,8 @@ private struct FullFeaturesGuideSheet: View {
             category: "Görünüm, Titreşim ve Gizlilik",
             symbol: "paintpalette.fill",
             color: .indigo,
-            title: "6 Renk Teması, 3 Boyut ve Tok Mekanik Titreşim",
-            detail: "Saf Siyah OLED, Gündüz/Gece Otomatik veya iOS Açık/Koyu temalarından dilediğinizi seçebilir; Küçük/Normal/Büyük tuş boyutu ve 5 farklı titreşim seviyesiyle klavyenizi kişiselleştirebilirsiniz."
+            title: "4 Akıllı Tuş Stili, Canlı Boyut ve Tok Titreşim",
+            detail: "Orijinal iOS, Derin Antrasit, Çerçevesiz Minimal ve Yüksek Kontrast stilleri iPhone'un Gündüz/Gece moduyla tek parça çalışır; Kabin içinden milimetrik boyutu ve Gündüz/Gece önizlemesini canlı deneyebilirsiniz."
         ),
         GuideEntry(
             category: "Görünüm, Titreşim ve Gizlilik",
@@ -2816,67 +2884,54 @@ private struct ThemeCardSpec: Identifiable {
     let theme: KeyboardTheme
     let shortTitle: String
     let subtitle: String
-    let canvasBg: Color
-    let keyBg: Color
-    let keyText: Color
-    let isSplitAuto: Bool
+    let lightCanvas: Color
+    let darkCanvas: Color
+    let lightKey: Color
+    let darkKey: Color
+    let isBorderless: Bool
 
     var id: String { theme.rawValue }
 
     static let all: [ThemeCardSpec] = [
         ThemeCardSpec(
             theme: .iosAuto,
-            shortTitle: "Otomatik",
-            subtitle: "Gündüz / Gece",
-            canvasBg: Color(white: 0.16),
-            keyBg: Color(white: 0.34),
-            keyText: .white,
-            isSplitAuto: true
-        ),
-        ThemeCardSpec(
-            theme: .pureOLED,
-            shortTitle: "Saf Siyah",
-            subtitle: "Göz Yormayan",
-            canvasBg: .black,
-            keyBg: Color(white: 0.16),
-            keyText: .white,
-            isSplitAuto: false
-        ),
-        ThemeCardSpec(
-            theme: .iosLight,
-            shortTitle: "iOS Açık",
-            subtitle: "Ferah Beyaz",
-            canvasBg: Color(red: 0.831, green: 0.839, blue: 0.859),
-            keyBg: .white,
-            keyText: .black,
-            isSplitAuto: false
-        ),
-        ThemeCardSpec(
-            theme: .iosDark,
-            shortTitle: "iOS Koyu",
-            subtitle: "Klasik Koyu",
-            canvasBg: Color(red: 0.184, green: 0.184, blue: 0.190),
-            keyBg: Color(white: 0.348),
-            keyText: .white,
-            isSplitAuto: false
+            shortTitle: "Orijinal iOS",
+            subtitle: "Birebir Cam",
+            lightCanvas: Color(red: 0.84, green: 0.85, blue: 0.87),
+            darkCanvas: Color(red: 0.18, green: 0.18, blue: 0.19),
+            lightKey: .white,
+            darkKey: Color(white: 0.35),
+            isBorderless: false
         ),
         ThemeCardSpec(
             theme: .softGraphite,
-            shortTitle: "Antrasit",
-            subtitle: "Yumuşak Gri",
-            canvasBg: Color(red: 0.11, green: 0.12, blue: 0.14),
-            keyBg: Color(red: 0.20, green: 0.21, blue: 0.24),
-            keyText: .white,
-            isSplitAuto: false
+            shortTitle: "Derin Antrasit",
+            subtitle: "Tok Kontrast",
+            lightCanvas: Color(red: 0.84, green: 0.85, blue: 0.87),
+            darkCanvas: Color(red: 0.18, green: 0.18, blue: 0.19),
+            lightKey: Color(red: 0.94, green: 0.95, blue: 0.97),
+            darkKey: Color(red: 0.11, green: 0.12, blue: 0.14),
+            isBorderless: false
         ),
         ThemeCardSpec(
             theme: .minimalOLED,
-            shortTitle: "Sade Siyah",
-            subtitle: "Çerçevesiz",
-            canvasBg: .black,
-            keyBg: Color(white: 0.05),
-            keyText: Color(white: 0.92),
-            isSplitAuto: false
+            shortTitle: "Çerçevesiz",
+            subtitle: "Sade Harfler",
+            lightCanvas: Color(red: 0.85, green: 0.86, blue: 0.88),
+            darkCanvas: Color(red: 0.16, green: 0.16, blue: 0.17),
+            lightKey: Color.black.opacity(0.06),
+            darkKey: Color.white.opacity(0.08),
+            isBorderless: true
+        ),
+        ThemeCardSpec(
+            theme: .pureOLED,
+            shortTitle: "Yüksek Kontrast",
+            subtitle: "Saf Siyah / Beyaz",
+            lightCanvas: Color(red: 0.84, green: 0.85, blue: 0.87),
+            darkCanvas: Color(red: 0.17, green: 0.17, blue: 0.18),
+            lightKey: .white,
+            darkKey: Color(white: 0.04),
+            isBorderless: false
         )
     ]
 }
@@ -2929,13 +2984,9 @@ private struct ThemePreviewCard: View {
 
     private var miniKeyboardPreview: some View {
         ZStack {
-            if spec.isSplitAuto {
-                HStack(spacing: 0) {
-                    Color(white: 0.86)
-                    Color(white: 0.16)
-                }
-            } else {
-                spec.canvasBg
+            HStack(spacing: 0) {
+                spec.lightCanvas
+                spec.darkCanvas
             }
 
             VStack(spacing: 4) {
@@ -2955,12 +3006,15 @@ private struct ThemePreviewCard: View {
                 }
                 HStack(spacing: 4) {
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(keyFill(forColumn: 0, total: 4))
+                        .fill(spec.lightKey)
                         .frame(width: 18, height: 11)
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(spec.isSplitAuto ? Color.white.opacity(0.9) : spec.keyBg)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 11)
+                    HStack(spacing: 0) {
+                        spec.lightKey
+                        spec.darkKey
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 11)
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(Color.accentColor)
                         .frame(width: 22, height: 11)
@@ -2971,10 +3025,7 @@ private struct ThemePreviewCard: View {
     }
 
     private func keyFill(forColumn idx: Int, total: Int) -> Color {
-        if spec.isSplitAuto {
-            return idx < (total / 2) ? .white : Color(white: 0.34)
-        }
-        return spec.keyBg
+        idx < (total / 2) ? spec.lightKey : spec.darkKey
     }
 }
 
@@ -3003,6 +3054,16 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v0.24",
+            build: "Build 23",
+            title: "Akıllı Gündüz/Gece Tuş Stilleri & Sıfır Çerçeve Farkı",
+            highlights: [
+                "Telefon Açık moddayken koyu temaların dış iOS kapsülünde beyaz çerçeve oluşturmasına yol açan ayrı Açık/Koyu zemin ayrımı kaldırılarak, iOS 27 dış camıyla %100 tek parça çalışan 4 akıllı Tuş Stili'ne (Orijinal iOS, Derin Antrasit, Çerçevesiz, Yüksek Kontrast) geçildi.",
+                "Kabin sekmesine 'Sistem / ☀️ Gündüz / 🌙 Gece' canlı önizleme anahtarı eklendi; basıldığında iOS dış kapsülü ve 😊/🎤 barı dahil tüm klavye tek parça halinde mod değiştirir."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
             version: "v0.23",
             build: "Build 22",
             title: "1:1 Yerleşik iOS 27 Renk Kalibrasyonu & Yuvarlak Kapsül Uyumu",
@@ -3011,7 +3072,7 @@ private struct AppReleaseNote: Identifiable {
                 "iOS Koyu ve Otomatik temalar gerçek iOS 27 Liquid Glass piksel değerlerine (RGB 47 zemin, RGB 89 tuşlar ve net ⏎ ikonu) birebir kalibre edildi.",
                 "Saf Siyah ve özel temaların yuvarlak iOS 27 klavye kapsülünün dışına keskin dikdörtgen köşe taşırması 22pt yuvarlatılmış iç katman ile giderildi."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.22",
@@ -3098,16 +3159,6 @@ private struct AppReleaseNote: Identifiable {
             highlights: [
                 "Sistemin kendi tam emoji klavyesi alttan doğrudan açıldığı için üst şeritteki gereksiz 😊 emoji ikonu ve çekmecesi kaldırılarak öneri alanı genişletildi.",
                 "Yazı içindeki akıllı Türkçe kelime → emoji önerileri (kalp → ❤️, tebrikler → 🎉, maşallah → 🧿) korundu."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.14",
-            build: "Build 13",
-            title: "Klavye Açılış Çökme Düzeltmesi (Kritik Kararlılık)",
-            highlights: [
-                "İlk açılışta gizli Emoji panelinin boş diziye erişmesi nedeniyle klavyenin devreye girmemesine yol açan hata giderildi.",
-                "iOS eklenti çökme sayacını sıfırlamak için yeni derleme kimliği tanımlandı; toplam klavye RAM izi 20 MB seviyesinde doğrulandı."
             ],
             isCurrent: false
         )

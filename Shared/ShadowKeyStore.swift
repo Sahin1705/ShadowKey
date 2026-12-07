@@ -20,21 +20,27 @@ public enum HapticLevel: String, Codable, CaseIterable, Sendable {
 }
 
 public enum KeyboardTheme: String, Codable, CaseIterable, Sendable {
-    case pureOLED = "pureOLED"
-    case minimalOLED = "minimalOLED"
-    case softGraphite = "softGraphite"
-    case iosDark = "iosDark"
-    case iosLight = "iosLight"
     case iosAuto = "iosAuto"
+    case softGraphite = "softGraphite"
+    case minimalOLED = "minimalOLED"
+    case pureOLED = "pureOLED"
 
     public var title: String {
         switch self {
-        case .pureOLED: return "Saf OLED Siyah (#000000)"
-        case .minimalOLED: return "Çerçevesiz Saf OLED"
-        case .softGraphite: return "Sade Antrasit"
-        case .iosDark: return "Orijinal iOS Koyu (Liquid Glass)"
-        case .iosLight: return "Orijinal iOS Açık (Liquid Glass)"
-        case .iosAuto: return "Orijinal iOS Otomatik"
+        case .iosAuto: return "Orijinal iOS (Cam)"
+        case .softGraphite: return "Derin Antrasit"
+        case .minimalOLED: return "Çerçevesiz Minimal"
+        case .pureOLED: return "Yüksek Kontrast (OLED)"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        switch raw {
+        case "softGraphite": self = .softGraphite
+        case "minimalOLED": self = .minimalOLED
+        case "pureOLED": self = .pureOLED
+        default: self = .iosAuto // seamlessly migrates legacy iosDark / iosLight -> iosAuto
         }
     }
 }
