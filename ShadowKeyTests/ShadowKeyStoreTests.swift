@@ -75,6 +75,38 @@ final class ShadowKeyStoreTests: XCTestCase {
         let openParen = ShadowKeyText.smartInsert("(", before: "Merhaba ")
         XCTAssertEqual(openParen.deleteCount, 0)
         XCTAssertEqual(openParen.simulatedBefore, "Merhaba (")
+
+        // Quick punctuation ("123" hold-slide / hold-tap / letter long-press) auto-appends trailing space
+        let quickComma = ShadowKeyText.smartInsert(",", before: "Merhaba", quickPunctuation: true)
+        XCTAssertEqual(quickComma.deleteCount, 0)
+        XCTAssertEqual(quickComma.insertText, ", ")
+        XCTAssertEqual(quickComma.simulatedBefore, "Merhaba, ")
+        XCTAssertFalse(ShadowKeyText.shouldAutoCapitalize(before: quickComma.simulatedBefore))
+
+        let quickDot = ShadowKeyText.smartInsert(".", before: "Tamam", quickPunctuation: true)
+        XCTAssertEqual(quickDot.insertText, ". ")
+        XCTAssertEqual(quickDot.simulatedBefore, "Tamam. ")
+        XCTAssertTrue(ShadowKeyText.shouldAutoCapitalize(before: quickDot.simulatedBefore))
+
+        let quickQ = ShadowKeyText.smartInsert("?", before: "Nasılsın", quickPunctuation: true)
+        XCTAssertEqual(quickQ.simulatedBefore, "Nasılsın? ")
+        let quickQBang = ShadowKeyText.smartInsert("!", before: quickQ.simulatedBefore, quickPunctuation: true)
+        XCTAssertEqual(quickQBang.deleteCount, 1)
+        XCTAssertEqual(quickQBang.simulatedBefore, "Nasılsın?! ")
+
+        let quickCurrencyComma = ShadowKeyText.smartInsert(",", before: "500₺", quickPunctuation: true)
+        XCTAssertEqual(quickCurrencyComma.simulatedBefore, "500₺, ")
+
+        // Numeric safety: "14,50", "1.000", "14:30" stay glued, while "Saat 5? " gets a space
+        XCTAssertEqual(ShadowKeyText.smartInsert(",", before: "14", quickPunctuation: true).simulatedBefore, "14,")
+        XCTAssertEqual(ShadowKeyText.smartInsert(".", before: "1", quickPunctuation: true).simulatedBefore, "1.")
+        XCTAssertEqual(ShadowKeyText.smartInsert(":", before: "14", quickPunctuation: true).simulatedBefore, "14:")
+        XCTAssertEqual(ShadowKeyText.smartInsert("?", before: "Saat 5", quickPunctuation: true).simulatedBefore, "Saat 5? ")
+
+        // Email / URL safety during quick punctuation
+        XCTAssertEqual(ShadowKeyText.smartInsert(".", before: "sahin@gmail", quickPunctuation: true).simulatedBefore, "sahin@gmail.")
+        XCTAssertEqual(ShadowKeyText.smartInsert(".", before: "https://apple", quickPunctuation: true).simulatedBefore, "https://apple.")
+        XCTAssertEqual(ShadowKeyText.smartInsert(",", before: "sahin@gmail.com", quickPunctuation: true).simulatedBefore, "sahin@gmail.com, ")
     }
 
     func testClipboardPinRetentionDeduplicationAndBadge() {
@@ -285,20 +317,178 @@ final class ShadowKeyStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.personalUnigramsSnapshot.count, 0)
     }
 
+    func testMod97IBANValidationLearnedWordsManagerAndStableSoundGain() {
+        let suiteName = "test.goldv27.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ShadowKeyStore(defaults: defaults)
+
+        // 1. Constant-Loudness Key Click Gain Invariant (never spikes at 50%..100% media/alert volume)
+        let target = StableKeySoundEngine.standardTargetGain
+        for highOut: Float in [0.34, 0.50, 0.75, 1.00] {
+            let playerVol = StableKeySoundEngine.normalizedPlayerVolume(forOutputVolume: highOut, targetGain: target)
+            XCTAssertEqual(highOut * playerVol, target, accuracy: 0.0005, "Effective speaker loudness must stay strictly constant at \(highOut)")
+        }
+        // Quiet night volume (< target) must NOT be boosted above user's low volume, and 0.0 stays muted
+        let nightVol = StableKeySoundEngine.normalizedPlayerVolume(forOutputVolume: 0.12, targetGain: target)
+        XCTAssertEqual(nightVol, 1.0, accuracy: 0.0005)
+        XCTAssertEqual(0.12 * nightVol, 0.12, accuracy: 0.0005)
+        XCTAssertEqual(StableKeySoundEngine.normalizedPlayerVolume(forOutputVolume: 0.0, targetGain: target), 0.0)
+
+        // 2. ISO 13616 MOD-97 Turkish IBAN Checksum & Truncated Length Warning
+        let validClip = ClipItem(text: "Ziraat IBAN: TR33 0006 1005 1978 6457 8413 26")
+        XCTAssertTrue(ShadowKeyText.validateIBANMod97("TR330006100519786457841326"))
+        XCTAssertEqual(validClip.ibanCheck, .valid(compact: "TR330006100519786457841326"))
+        XCTAssertEqual(validClip.compactIBAN, "TR330006100519786457841326")
+        XCTAssertFalse(validClip.hasInvalidIBAN)
+        XCTAssertEqual(validClip.badgeLabel, "IBAN")
+
+        // Single-digit typo in last digit (26 -> 27): MOD-97 fails, blocks compactIBAN, raises warning
+        let typoClip = ClipItem(text: "TR33 0006 1005 1978 6457 8413 27")
+        XCTAssertFalse(ShadowKeyText.validateIBANMod97("TR330006100519786457841327"))
+        XCTAssertEqual(typoClip.ibanCheck, .invalidChecksum)
+        XCTAssertNil(typoClip.compactIBAN)
+        XCTAssertTrue(typoClip.hasInvalidIBAN)
+        XCTAssertEqual(typoClip.badgeLabel, "⚠️ Hatalı IBAN")
+
+        // Missing 1 digit at end (25/26 chars): flags incomplete IBAN
+        let shortClip = ClipItem(text: "TR33 0006 1005 1978 6457 8413 2")
+        XCTAssertEqual(shortClip.ibanCheck, .invalidLength(totalChars: 25))
+        XCTAssertNil(shortClip.compactIBAN)
+        XCTAssertTrue(shortClip.hasInvalidIBAN)
+        XCTAssertEqual(shortClip.badgeLabel, "⚠️ Eksik IBAN")
+
+        // Short tracking code must NOT false-positive as an IBAN
+        let cargoClip = ClipItem(text: "Kargo takip: TR123456")
+        XCTAssertNil(cargoClip.ibanCheck)
+        XCTAssertFalse(cargoClip.hasInvalidIBAN)
+
+        // 3. Learned Words Manager (single-word deletion + custom word addition + live predictor sync)
+        let predictor = TurkishPredictor(store: store)
+        predictor.recordWord("merhaba", previousWord: nil, boost: 3)
+        predictor.recordWord("şahincim", previousWord: "merhaba", boost: 6)
+        predictor.flushIfNeeded(force: true)
+
+        XCTAssertTrue(store.addLearnedWord("NumBoardX", boost: 7))
+        XCTAssertFalse(store.addLearnedWord("123!"))
+        predictor.reloadMemory()
+
+        let listBefore = store.loadLearnedWords()
+        XCTAssertEqual(listBefore.map(\.word), ["numboardx", "şahincim", "merhaba"])
+        XCTAssertEqual(predictor.predict(beforeInput: "numboar")[1].display, "numboardx")
+
+        // Delete ONLY "şahincim" without wiping "merhaba" or "numboardx"
+        XCTAssertTrue(store.deleteLearnedWord("Şahincim"))
+        XCTAssertFalse(store.deleteLearnedWord("olmayankelime"))
+        predictor.reloadMemory()
+
+        let listAfter = store.loadLearnedWords()
+        XCTAssertEqual(listAfter.map(\.word), ["numboardx", "merhaba"])
+        XCTAssertNil(predictor.personalUnigramsSnapshot["şahincim"])
+        XCTAssertEqual(predictor.personalUnigramsSnapshot["numboardx"], 7)
+        // Verify bigram "merhaba -> şahincim" was also purged
+        let afterMerhaba = predictor.predict(beforeInput: "merhaba ").map(\.display)
+        XCTAssertFalse(afterMerhaba.contains("şahincim"))
+    }
+
+    func testVerticalTrackpadCursorNavigationExplicitLinesStickyColumnAndSoftWrap() {
+        // 1. Explicit \n lines + sticky preferredColumn across an empty line
+        let doc = "Birinci satır burada\n\nÜçüncü satır uzun metin"
+        let chars = Array(doc)
+        // Place cursor on line 2 ("Üçüncü satır uzun metin") at column 13 (right after "Üçüncü satır ")
+        // Line 0 len = 20, \n at 20, Line 1 empty at 21, \n at 21, Line 2 starts at 22 -> cursor = 22 + 13 = 35
+        let cursorOnLine2 = 35
+
+        // Step UP 1 line -> lands on empty middle line (index 21), preserving preferredColumn = 13
+        let up1 = ShadowKeyText.verticalCursorOffset(in: chars, cursorIndex: cursorOnLine2, lineDelta: -1, preferredColumn: nil, wrapColumns: 40)
+        XCTAssertEqual(up1.preferredColumn, 13)
+        XCTAssertEqual(cursorOnLine2 + up1.characterOffset, 21)
+
+        // Step UP 1 more line with sticky preferredColumn = 13 -> restores column 13 on Line 0 (index 13)!
+        let up2 = ShadowKeyText.verticalCursorOffset(in: chars, cursorIndex: 21, lineDelta: -1, preferredColumn: up1.preferredColumn, wrapColumns: 40)
+        XCTAssertEqual(21 + up2.characterOffset, 13)
+
+        // Step UP again while ALREADY on top line -> snaps cleanly to start of document (index 0)
+        let upTop = ShadowKeyText.verticalCursorOffset(in: chars, cursorIndex: 13, lineDelta: -1, preferredColumn: up2.preferredColumn, wrapColumns: 40)
+        XCTAssertEqual(13 + upTop.characterOffset, 0)
+        XCTAssertEqual(ShadowKeyText.verticalCursorOffset(in: chars, cursorIndex: 0, lineDelta: -1, preferredColumn: 13, wrapColumns: 40).characterOffset, 0)
+
+        // Step DOWN 2 lines from index 13 with sticky column 13 -> lands right back at index 35 on Line 2!
+        let down2 = ShadowKeyText.verticalCursorOffset(in: chars, cursorIndex: 13, lineDelta: 2, preferredColumn: 13, wrapColumns: 40)
+        XCTAssertEqual(13 + down2.characterOffset, 35)
+
+        // Step DOWN while ALREADY on bottom line -> snaps cleanly to end of document
+        let downEnd = ShadowKeyText.verticalCursorOffset(in: chars, cursorIndex: 35, lineDelta: 1, preferredColumn: 13, wrapColumns: 40)
+        XCTAssertEqual(35 + downEnd.characterOffset, chars.count)
+
+        // 2. Long soft-wrapped single paragraph WITHOUT \n (TextKit word-wrap navigation)
+        let wrapped = Array("Bugün hava gerçekten çok güzel görünüyor akşam sahilde yürüyelim mi")
+        // With wrapColumns = 26:
+        // Visual Line 0: "Bugün hava gerçekten çok " (0..<25, maxCol 24)
+        // Visual Line 1: "güzel görünüyor akşam " (25..<47, maxCol 21)
+        // Visual Line 2: "sahilde yürüyelim mi" (47..<67, maxCol 20)
+        let cursorLine2Col8 = 47 + 8 // "sahilde |yürüyelim mi"
+        let softUp1 = ShadowKeyText.verticalCursorOffset(in: wrapped, cursorIndex: cursorLine2Col8, lineDelta: -1, preferredColumn: nil, wrapColumns: 26)
+        XCTAssertEqual(softUp1.preferredColumn, 8)
+        XCTAssertEqual(cursorLine2Col8 + softUp1.characterOffset, 25 + 8)
+
+        let softUp2 = ShadowKeyText.verticalCursorOffset(in: wrapped, cursorIndex: 25 + 8, lineDelta: -1, preferredColumn: softUp1.preferredColumn, wrapColumns: 26)
+        XCTAssertEqual(25 + 8 + softUp2.characterOffset, 8)
+    }
+
+    func testNativeIOSTurkishSymbolKeyplanesLongPressVariantsAndExtraPageCoverage() {
+        // 1:1 Apple iOS Turkish `123` keyplane verification
+        XCTAssertEqual(ShadowKeyText.iosTurkishSymbols1Row1, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"])
+        XCTAssertEqual(ShadowKeyText.iosTurkishSymbols1Row2, ["-", "/", ":", ";", "(", ")", "₺", "&", "@", "\""])
+        XCTAssertEqual(ShadowKeyText.iosTurkishSymbols1Row3, [".", ",", "?", "!", "'"])
+
+        // 1:1 Apple iOS Turkish `#+=` keyplane verification
+        XCTAssertEqual(ShadowKeyText.iosTurkishSymbols2Row1, ["[", "]", "{", "}", "#", "%", "^", "*", "+", "="])
+        XCTAssertEqual(ShadowKeyText.iosTurkishSymbols2Row2, ["_", "\\", "|", "~", "<", ">", "€", "$", "£", "•"])
+        XCTAssertEqual(ShadowKeyText.iosTurkishSymbols2Row3, [".", ",", "?", "!", "'"])
+
+        // Apple iOS long-press popup variants (`Keyboard-tr.plist` + `Keyboard-default.plist`)
+        XCTAssertEqual(ShadowKeyText.iosSymbolLongPressVariants(for: "0"), ["°"])
+        XCTAssertEqual(ShadowKeyText.iosSymbolLongPressVariants(for: "₺"), ["$", "€", "¥", "£", "₽", "₩"])
+        XCTAssertEqual(ShadowKeyText.iosSymbolLongPressVariants(for: "."), ["…"])
+        XCTAssertTrue(ShadowKeyText.iosSymbolLongPressVariants(for: "\"").contains("“"))
+        XCTAssertTrue(ShadowKeyText.iosSymbolLongPressVariants(for: "'").contains("`"))
+        XCTAssertEqual(ShadowKeyText.iosTurkishLetterAccents(forLower: "a"), ["â"])
+        XCTAssertTrue(ShadowKeyText.iosTurkishLetterAccents(forLower: "i").contains("î"))
+        XCTAssertTrue(ShadowKeyText.iosTurkishLetterAccents(forLower: "u").contains("û"))
+
+        // Zero-loss guarantee: every extra NumBoard power symbol exists on Page 3 (`±∞`)
+        let allSymbols = Set(
+            ShadowKeyText.iosTurkishSymbols1Row1 + ShadowKeyText.iosTurkishSymbols1Row2 + ShadowKeyText.iosTurkishSymbols1Row3 +
+            ShadowKeyText.iosTurkishSymbols2Row1 + ShadowKeyText.iosTurkishSymbols2Row2 + ShadowKeyText.iosTurkishSymbols2Row3 +
+            ShadowKeyText.extraSymbols3Row1 + ShadowKeyText.extraSymbols3Row2 + ShadowKeyText.extraSymbols3Row3
+        )
+        let requiredPowerSymbols = ["±", "×", "÷", "≈", "≠", "≤", "≥", "√", "∞", "°", "←", "→", "↑", "↓", "«", "»", "₿", "¥", "¢", "₽", "`", "…", "§", "‰", "©", "®", "™"]
+        for sym in requiredPowerSymbols {
+            XCTAssertTrue(allSymbols.contains(sym), "Missing symbol \(sym) from symbol pages")
+        }
+    }
+
     @MainActor
     func testKeyboardExtensionColdLaunchAndMemoryFootprint() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let win = try XCTUnwrap(scene.windows.first)
         let tf = UITextField(frame: CGRect(x: 20, y: 120, width: 300, height: 44))
-        tf.keyboardType = .emailAddress
+        tf.keyboardType = .default
+        tf.text = "Merhaba NumBoard"
         win.addSubview(tf)
         _ = tf.becomeFirstResponder()
-        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+        RunLoop.main.run(until: Date().addingTimeInterval(2.0))
+
+        // Exercise live text selection quick-action strip (selectionDidChange over XPC)
+        tf.selectAll(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
 
         // Switch dynamically to decimalPad (tests 3x4 Numpad live transition!)
         tf.resignFirstResponder()
         tf.keyboardType = .decimalPad
         _ = tf.becomeFirstResponder()
-        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
     }
 }

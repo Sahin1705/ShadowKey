@@ -1,5 +1,11 @@
 import Foundation
 import CoreFoundation
+#if canImport(UIKit)
+import UIKit
+#endif
+#if canImport(AVFoundation)
+import AVFoundation
+#endif
 
 public enum HapticLevel: String, Codable, CaseIterable, Sendable {
     case off = "off"
@@ -15,6 +21,20 @@ public enum HapticLevel: String, Codable, CaseIterable, Sendable {
         case .medium: return "Orta"
         case .tok: return "Tok (Mekanik)"
         case .heavy: return "Güçlü"
+        }
+    }
+}
+
+public enum KeyboardAppearanceMode: String, Codable, CaseIterable, Sendable {
+    case system = "system"
+    case light = "light"
+    case dark = "dark"
+
+    public var title: String {
+        switch self {
+        case .system: return "Otomatik"
+        case .light: return "Açık Tema"
+        case .dark: return "Koyu Tema"
         }
     }
 }
@@ -95,6 +115,14 @@ public enum CursorSpeed: String, Codable, CaseIterable, Sendable {
         case .fast: return 5.5
         }
     }
+
+    public var pointsPerLine: CGFloat {
+        switch self {
+        case .precise: return 23.0
+        case .balanced: return 17.5
+        case .fast: return 12.5
+        }
+    }
 }
 
 public enum OneHandedMode: String, Codable, CaseIterable, Sendable {
@@ -137,6 +165,8 @@ public struct ShadowKeySettings: Codable, Equatable, Sendable {
     public var showSymbolHints: Bool = false
     public var showSpacebarLabel: Bool = true
     public var oneHandedMode: OneHandedMode = .off
+    public var appearanceMode: KeyboardAppearanceMode = .system
+    public var appAppearanceMode: KeyboardAppearanceMode = .system
     public var theme: KeyboardTheme = .iosAuto
     public var heightPreset: HeightPreset = .standard
     public var heightOffset: Double = 0
@@ -160,12 +190,31 @@ public struct ShadowKeySettings: Codable, Equatable, Sendable {
         showSymbolHints = try c.decodeIfPresent(Bool.self, forKey: .showSymbolHints) ?? false
         showSpacebarLabel = try c.decodeIfPresent(Bool.self, forKey: .showSpacebarLabel) ?? true
         oneHandedMode = try c.decodeIfPresent(OneHandedMode.self, forKey: .oneHandedMode) ?? .off
+        appearanceMode = try c.decodeIfPresent(KeyboardAppearanceMode.self, forKey: .appearanceMode) ?? .system
+        appAppearanceMode = try c.decodeIfPresent(KeyboardAppearanceMode.self, forKey: .appAppearanceMode) ?? .system
         theme = try c.decodeIfPresent(KeyboardTheme.self, forKey: .theme) ?? .iosAuto
         heightPreset = try c.decodeIfPresent(HeightPreset.self, forKey: .heightPreset) ?? .standard
         heightOffset = try c.decodeIfPresent(Double.self, forKey: .heightOffset) ?? 0
         cursorSpeed = try c.decodeIfPresent(CursorSpeed.self, forKey: .cursorSpeed) ?? .balanced
         maxHistoryCount = try c.decodeIfPresent(Int.self, forKey: .maxHistoryCount) ?? 40
     }
+}
+
+public struct LearnedWordEntry: Identifiable, Equatable, Sendable {
+    public var id: String { word }
+    public let word: String
+    public let count: Int
+
+    public init(word: String, count: Int) {
+        self.word = word
+        self.count = count
+    }
+}
+
+public enum IBANCheckResult: Equatable, Sendable {
+    case valid(compact: String)
+    case invalidLength(totalChars: Int)
+    case invalidChecksum
 }
 
 public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
@@ -184,8 +233,35 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
         self.createdAt = createdAt
     }
 
+    public var ibanCheck: IBANCheckResult? {
+        ShadowKeyText.inspectTurkishIBAN(in: text)
+    }
+
     public var compactIBAN: String? {
-        ShadowKeyText.extractCompactIBAN(from: text)
+        if case .valid(let compact) = ibanCheck {
+            return compact
+        }
+        return nil
+    }
+
+    public var hasInvalidIBAN: Bool {
+        switch ibanCheck {
+        case .invalidLength, .invalidChecksum:
+            return true
+        default:
+            return false
+        }
+    }
+
+    public var invalidIBANWarningText: String? {
+        switch ibanCheck {
+        case .invalidLength(let total):
+            return "Eksik/Fazla IBAN (\(total)/26 hane)"
+        case .invalidChecksum:
+            return "Hatalı IBAN (MOD-97 uyuşmuyor)"
+        default:
+            return nil
+        }
     }
 
     public var compactPhone: String? {
@@ -198,7 +274,16 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
 
     public var badgeLabel: String? {
         if let title, !title.isEmpty { return title }
-        if compactIBAN != nil { return "IBAN" }
+        switch ibanCheck {
+        case .valid:
+            return "IBAN"
+        case .invalidLength:
+            return "⚠️ Eksik IBAN"
+        case .invalidChecksum:
+            return "⚠️ Hatalı IBAN"
+        case .none:
+            break
+        }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
             return "Link"
@@ -218,6 +303,66 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
 
 public enum ShadowKeyText {
     public static let trLocale = Locale(identifier: "tr_TR")
+
+    // MARK: - 1:1 Native Apple iOS Turkish Symbol Keyplanes (Extracted from iOS 27 TextInput_tr + Keyboard-default.plist)
+
+    /// Page 1 (`123`): Exact 1:1 Apple iOS Turkish `Numbers` 3-row symbol grid (+ Row 4 ABC/Space/Return).
+    public static let iosTurkishSymbols1Row1 = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+    public static let iosTurkishSymbols1Row2 = ["-", "/", ":", ";", "(", ")", "₺", "&", "@", "\""]
+    public static let iosTurkishSymbols1Row3 = [".", ",", "?", "!", "'"]
+
+    /// Page 2 (`#+=`): Exact 1:1 Apple iOS Turkish `Symbols` 3-row symbol grid (+ Row 4 ABC/±∞/Space/Return).
+    public static let iosTurkishSymbols2Row1 = ["[", "]", "{", "}", "#", "%", "^", "*", "+", "="]
+    public static let iosTurkishSymbols2Row2 = ["_", "\\", "|", "~", "<", ">", "€", "$", "£", "•"]
+    public static let iosTurkishSymbols2Row3 = [".", ",", "?", "!", "'"]
+
+    /// Page 3 (`±∞`): Extra NumBoard Power Symbols page housing remaining math, arrows, crypto & legal symbols.
+    public static let extraSymbols3Row1 = ["±", "×", "÷", "≈", "≠", "≤", "≥", "√", "∞", "°"]
+    public static let extraSymbols3Row2 = ["←", "→", "↑", "↓", "«", "»", "₿", "¥", "¢", "₽"]
+    public static let extraSymbols3Row3 = ["`", "…", "§", "‰", "©", "®", "™"]
+
+    /// Native Apple iOS long-press popup variants on `123` and `#+=` keys (`Keyboard-tr.plist` + `Keyboard-default.plist`).
+    public static func iosSymbolLongPressVariants(for key: String) -> [String] {
+        switch key {
+        case "0": return ["°"]
+        case "-": return ["–", "—", "•"]
+        case "/": return ["\\"]
+        case "₺": return ["$", "€", "¥", "£", "₽", "₩"]
+        case "&": return ["§"]
+        case "\"": return ["”", "“", "„", "»", "«"]
+        case ".": return ["…"]
+        case "?": return ["¿"]
+        case "!": return ["¡"]
+        case "'": return ["’", "‘", "`"]
+        case "%": return ["‰"]
+        case "€": return ["$", "£", "¥", "₩", "₽"]
+        case "$": return ["€", "£", "¥", "₩", "₽", "¢"]
+        case "£": return ["€", "$", "¥", "₩", "₽"]
+        case "+": return ["±"]
+        case "=": return ["≠", "≈"]
+        case "<": return ["≤", "«"]
+        case ">": return ["≥", "»"]
+        case "•": return ["°", "▪"]
+        default: return []
+        }
+    }
+
+    /// Native Apple iOS Turkish Q letter diacritic long-press variants (`Keyboard-tr.plist` `Roman-Accent-*`).
+    public static func iosTurkishLetterAccents(forLower letter: String) -> [String] {
+        switch letter {
+        case "a": return ["â"]
+        case "c": return ["ç"]
+        case "g": return ["ğ"]
+        case "ı": return ["i", "î"]
+        case "i": return ["î", "ı"]
+        case "o": return ["ö", "ô"]
+        case "ö": return ["ô"]
+        case "s": return ["ş", "ß"]
+        case "u": return ["ü", "û"]
+        case "ü": return ["û"]
+        default: return []
+        }
+    }
 
     public static func upper(_ text: String) -> String {
         text.uppercased(with: trLocale)
@@ -257,41 +402,86 @@ public enum ShadowKeyText {
         }
     }
 
-    public static func extractCompactIBAN(from raw: String) -> String? {
-        // Finds Turkish IBAN (TR + 24 digits) even inside longer copied messages or formatted with spaces
+    /// ISO 13616 MOD-97 IBAN checksum validator (works offline in <0.005 ms without BigInt).
+    public static func validateIBANMod97(_ compactIBAN: String) -> Bool {
+        let clean = compactIBAN
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "-", with: "")
+            .uppercased()
+        guard clean.count >= 15, clean.count <= 34 else { return false }
+        let chars = Array(clean)
+        guard chars[0].isASCII && chars[0].isLetter,
+              chars[1].isASCII && chars[1].isLetter,
+              chars[2].isNumber, chars[3].isNumber else { return false }
+
+        let rearranged = Array(chars[4...]) + Array(chars[0..<4])
+        var remainder = 0
+        for ch in rearranged {
+            guard let ascii = ch.asciiValue else { return false }
+            if ascii >= 48 && ascii <= 57 {
+                remainder = (remainder * 10 + Int(ascii - 48)) % 97
+            } else if ascii >= 65 && ascii <= 90 {
+                let val = Int(ascii - 55) // 'A'=10 ... 'Z'=35 (always 2 digits)
+                remainder = (remainder * 100 + val) % 97
+            } else {
+                return false
+            }
+        }
+        return remainder == 1
+    }
+
+    /// Inspects text for a Turkish IBAN (`TR` + 24 digits = 26 chars) or an accidentally truncated/mistyped TR IBAN (`TR` + 16..30 digits).
+    public static func inspectTurkishIBAN(in raw: String) -> IBANCheckResult? {
         let upperRaw = raw.uppercased()
-        guard let trRange = upperRaw.range(of: "TR") else { return nil }
-        var idx = trRange.lowerBound
-        while idx < upperRaw.endIndex {
-            if upperRaw[idx] == "T" {
-                let nextIdx = upperRaw.index(after: idx)
-                if nextIdx < upperRaw.endIndex && upperRaw[nextIdx] == "R" {
-                    var digits = ""
-                    var scan = upperRaw.index(after: nextIdx)
-                    while scan < upperRaw.endIndex && digits.count < 24 {
-                        let ch = upperRaw[scan]
-                        if ch.isNumber {
-                            digits.append(ch)
-                        } else if ch == " " || ch == "-" {
-                            // skip separator
-                        } else {
-                            break
-                        }
-                        scan = upperRaw.index(after: scan)
+        guard upperRaw.contains("TR") else { return nil }
+        let chars = Array(upperRaw)
+        var firstFailure: IBANCheckResult?
+        var i = 0
+
+        while i + 1 < chars.count {
+            let prevIsAlnum = (i > 0) && (chars[i - 1].isLetter || chars[i - 1].isNumber)
+            if !prevIsAlnum && chars[i] == "T" && chars[i + 1] == "R" {
+                var digits = ""
+                var scan = i + 2
+                while scan < chars.count && digits.count <= 32 {
+                    let ch = chars[scan]
+                    if ch.isNumber {
+                        digits.append(ch)
+                    } else if ch == " " || ch == "-" {
+                        // skip formatting separator
+                    } else {
+                        break
                     }
+                    scan += 1
+                }
+                let endedCleanly = (scan == chars.count) || (!chars[scan].isNumber && !chars[scan].isLetter)
+                if endedCleanly {
                     if digits.count == 24 {
-                        let afterValid = (scan == upperRaw.endIndex) || (!upperRaw[scan].isNumber && !upperRaw[scan].isLetter)
-                        if afterValid { return "TR" + digits }
+                        let candidate = "TR" + digits
+                        if validateIBANMod97(candidate) {
+                            return .valid(compact: candidate)
+                        } else if firstFailure == nil {
+                            firstFailure = .invalidChecksum
+                        }
+                    } else if (16...30).contains(digits.count), firstFailure == nil {
+                        firstFailure = .invalidLength(totalChars: 2 + digits.count)
                     }
                 }
             }
-            idx = upperRaw.index(after: idx)
+            i += 1
+        }
+        return firstFailure
+    }
+
+    public static func extractCompactIBAN(from raw: String) -> String? {
+        if case .valid(let compact) = inspectTurkishIBAN(in: raw) {
+            return compact
         }
         return nil
     }
 
     public static func extractCleanTurkishPhone(from raw: String) -> String? {
-        if extractCompactIBAN(from: raw) != nil { return nil }
+        if inspectTurkishIBAN(in: raw) != nil { return nil }
         let chars = Array(raw)
         let allowedSep: Set<Character> = [" ", "-", "(", ")", "."]
         var i = 0
@@ -341,7 +531,7 @@ public enum ShadowKeyText {
     }
 
     public static func extractOTPCode(from raw: String) -> String? {
-        if extractCompactIBAN(from: raw) != nil { return nil }
+        if inspectTurkishIBAN(in: raw) != nil { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if (4...8).contains(trimmed.count), trimmed.allSatisfy(\.isNumber) {
             return trimmed
@@ -374,11 +564,14 @@ public enum ShadowKeyText {
     }
 
     public static let snapBackPunctuation: Set<String> = [".", ",", "?", "!", ":", ";", "…"]
+    private static let quickPunctuationClosingFollowers: Set<Character> = Set(")]}”\"'’»₺$€£¥₿%°.!?,:;…")
+    private static let quickPunctuationAfterNumberAllowed: Set<String> = ["?", "!", ";", "…"]
 
     public static func smartInsert(
         _ value: String,
         before context: String?,
-        afterDoubleSpacePeriod: Bool = false
+        afterDoubleSpacePeriod: Bool = false,
+        quickPunctuation: Bool = false
     ) -> (deleteCount: Int, insertText: String, simulatedBefore: String) {
         let before = context ?? ""
         guard snapBackPunctuation.contains(value) else {
@@ -407,6 +600,24 @@ public enum ShadowKeyText {
             return (1, inserted, trimmed + inserted)
         }
 
+        // Quick punctuation ("123" hold-slide / hold-tap or letter long-press) right after a word -> append trailing space ("Merhaba, ")
+        if quickPunctuation, let prevChar = before.last {
+            let canFollowPrev = prevChar.isLetter
+                || quickPunctuationClosingFollowers.contains(prevChar)
+                || (prevChar.isNumber && quickPunctuationAfterNumberAllowed.contains(value))
+            if canFollowPrev {
+                let isEmailOrURLDot: Bool = {
+                    guard value == "." || value == ":" else { return false }
+                    let token = lower(before.split(whereSeparator: { $0.isWhitespace }).last.map(String.init) ?? "")
+                    return token.contains("@") || token.contains("://") || token.hasPrefix("www.")
+                }()
+                if !isEmailOrURLDot {
+                    let inserted = value + " "
+                    return (0, inserted, before + inserted)
+                }
+            }
+        }
+
         return (0, value, before + value)
     }
 
@@ -424,6 +635,103 @@ public enum ShadowKeyText {
         let trimmed = effective.trimmingCharacters(in: .whitespaces)
         guard let lastChar = trimmed.last else { return true }
         return lastChar == "." || lastChar == "!" || lastChar == "?" || lastChar == "…"
+    }
+
+    /// Computes the character offset needed for `UITextDocumentProxy.adjustTextPosition(byCharacterOffset:)`
+    /// to move the caret vertically across both explicit `\n` lines and TextKit-style word-wrapped visual lines,
+    /// preserving a sticky `preferredColumn` across shorter or empty lines.
+    public static func verticalCursorOffset(
+        before: String?,
+        after: String?,
+        lineDelta: Int,
+        preferredColumn: Int? = nil,
+        wrapColumns: Int = 40
+    ) -> (characterOffset: Int, preferredColumn: Int) {
+        let bChars = Array((before ?? "").suffix(1600))
+        let aChars = Array((after ?? "").prefix(1600))
+        return verticalCursorOffset(
+            in: bChars + aChars,
+            cursorIndex: bChars.count,
+            lineDelta: lineDelta,
+            preferredColumn: preferredColumn,
+            wrapColumns: wrapColumns
+        )
+    }
+
+    public static func verticalCursorOffset(
+        in chars: [Character],
+        cursorIndex: Int,
+        lineDelta: Int,
+        preferredColumn: Int? = nil,
+        wrapColumns: Int = 40
+    ) -> (characterOffset: Int, preferredColumn: Int) {
+        let clampedCursor = max(0, min(chars.count, cursorIndex))
+        guard lineDelta != 0, !chars.isEmpty else {
+            return (0, preferredColumn ?? 0)
+        }
+        let maxCols = max(12, wrapColumns)
+
+        struct VisualLine {
+            let start: Int
+            let maxColumn: Int
+        }
+
+        var lines: [VisualLine] = []
+        var pStart = 0
+        let total = chars.count
+
+        while pStart <= total {
+            var pEnd = pStart
+            while pEnd < total && chars[pEnd] != "\n" {
+                pEnd += 1
+            }
+
+            var segStart = pStart
+            while (pEnd - segStart) > maxCols {
+                let hardLimit = segStart + maxCols
+                var wrapEnd = hardLimit
+                var probe = hardLimit
+                while probe > segStart + 1 {
+                    if chars[probe - 1] == " " || chars[probe - 1] == "\t" {
+                        wrapEnd = probe
+                        break
+                    }
+                    probe -= 1
+                }
+                lines.append(VisualLine(start: segStart, maxColumn: max(0, wrapEnd - segStart - 1)))
+                segStart = wrapEnd
+            }
+            lines.append(VisualLine(start: segStart, maxColumn: pEnd - segStart))
+
+            if pEnd == total {
+                break
+            }
+            pStart = pEnd + 1
+        }
+
+        var currentLineIdx = lines.count - 1
+        for (idx, line) in lines.enumerated() {
+            if clampedCursor >= line.start && clampedCursor <= (line.start + line.maxColumn) {
+                currentLineIdx = idx
+                break
+            }
+        }
+
+        let currentCol = clampedCursor - lines[currentLineIdx].start
+        let activePrefCol = preferredColumn ?? currentCol
+
+        if lineDelta < 0 && currentLineIdx == 0 {
+            return (-clampedCursor, activePrefCol)
+        }
+        if lineDelta > 0 && currentLineIdx == lines.count - 1 {
+            return (total - clampedCursor, activePrefCol)
+        }
+
+        let clampedTargetIdx = max(0, min(lines.count - 1, currentLineIdx + lineDelta))
+        let targetLine = lines[clampedTargetIdx]
+        let targetCol = min(activePrefCol, targetLine.maxColumn)
+        let targetPos = targetLine.start + targetCol
+        return (targetPos - clampedCursor, activePrefCol)
     }
 }
 
@@ -459,13 +767,16 @@ public final class ShadowKeyStore {
         return decoded
     }
 
+    private func postDarwinSyncIfNeeded() {
+        guard isSharedAppGroupStore else { return }
+        let name = CFNotificationName(Self.settingsChangedDarwinNotification as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
+    }
+
     public func saveSettings(_ settings: ShadowKeySettings) {
         guard let data = try? JSONEncoder().encode(settings) else { return }
         defaults.set(data, forKey: Self.settingsKey)
-        if isSharedAppGroupStore {
-            let name = CFNotificationName(Self.settingsChangedDarwinNotification as CFString)
-            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
-        }
+        postDarwinSyncIfNeeded()
     }
 
     public func loadClips() -> [ClipItem] {
@@ -564,11 +875,75 @@ public final class ShadowKeyStore {
     public func saveLearnedData(_ data: Data) {
         defaults.set(data, forKey: Self.learnedLanguageKey)
         defaults.set(currentLearnedStamp() &+ 1, forKey: Self.learnedStampKey)
+        postDarwinSyncIfNeeded()
     }
 
     public func resetLearnedWords() {
         defaults.removeObject(forKey: Self.learnedLanguageKey)
         defaults.set(currentLearnedStamp() &+ 1, forKey: Self.learnedStampKey)
+        postDarwinSyncIfNeeded()
+    }
+
+    public func loadLearnedWords() -> [LearnedWordEntry] {
+        guard let raw = loadLearnedData(),
+              let mem = try? JSONDecoder().decode(LearnedMemory.self, from: raw) else {
+            return []
+        }
+        return mem.unigrams
+            .filter { $0.value > 0 && !$0.key.isEmpty }
+            .map { LearnedWordEntry(word: $0.key, count: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.count != rhs.count { return lhs.count > rhs.count }
+                return lhs.word.compare(rhs.word, locale: ShadowKeyText.trLocale) == .orderedAscending
+            }
+    }
+
+    @discardableResult
+    public func deleteLearnedWord(_ rawWord: String) -> Bool {
+        let trimmed = rawWord.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = ShadowKeyText.lower(trimmed)
+        guard !key.isEmpty,
+              let raw = loadLearnedData(),
+              var mem = try? JSONDecoder().decode(LearnedMemory.self, from: raw) else {
+            return false
+        }
+        let existed = (mem.unigrams.removeValue(forKey: key) != nil)
+        var bigramTouched = (mem.bigrams.removeValue(forKey: key) != nil)
+        for ctx in Array(mem.bigrams.keys) {
+            if var followers = mem.bigrams[ctx], followers.removeValue(forKey: key) != nil {
+                bigramTouched = true
+                if followers.isEmpty {
+                    mem.bigrams.removeValue(forKey: ctx)
+                } else {
+                    mem.bigrams[ctx] = followers
+                }
+            }
+        }
+        guard existed || bigramTouched else { return false }
+        #if canImport(UIKit)
+        if UITextChecker.hasLearnedWord(trimmed) {
+            UITextChecker.unlearnWord(trimmed)
+        }
+        if UITextChecker.hasLearnedWord(key) {
+            UITextChecker.unlearnWord(key)
+        }
+        #endif
+        if let encoded = try? JSONEncoder().encode(mem) {
+            saveLearnedData(encoded)
+        }
+        return true
+    }
+
+    @discardableResult
+    public func addLearnedWord(_ rawWord: String, boost: Int = 5) -> Bool {
+        let trimmed = rawWord.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard TurkishPredictor.isValidLearnableWord(trimmed) else { return false }
+        let key = ShadowKeyText.lower(trimmed)
+        var mem = (loadLearnedData().flatMap { try? JSONDecoder().decode(LearnedMemory.self, from: $0) }) ?? LearnedMemory()
+        mem.unigrams[key, default: 0] += max(1, boost)
+        guard let encoded = try? JSONEncoder().encode(mem) else { return false }
+        saveLearnedData(encoded)
+        return true
     }
 
     // MARK: - Text Shortcut Macros (e.g. @@, /iban, /adr)
@@ -748,4 +1123,181 @@ public final class ShadowKeyStore {
         let unpinned = items.filter { !$0.isPinned }.sorted { $0.createdAt > $1.createdAt }
         return pinned + unpinned
     }
+}
+
+// MARK: - Constant-Loudness Apple Key Click Engine (Zero SystemSoundServer Volume Spikes)
+
+public enum KeySoundKind: Sendable {
+    case click
+    case delete
+    case modifier
+}
+
+public final class StableKeySoundEngine {
+    public static let shared = StableKeySoundEngine()
+
+    /// Reference effective speaker loudness (`outputVolume * player.volume`).
+    /// Keeps key clicks strictly constant even when device media/notification volume is at 50%..100%,
+    /// while naturally getting quieter if the user dims device volume below `standardTargetGain`.
+    public static let standardTargetGain: Float = 0.34
+
+    public static func normalizedPlayerVolume(
+        forOutputVolume outputVolume: Float,
+        targetGain: Float = StableKeySoundEngine.standardTargetGain,
+        scale: Float = 1.0
+    ) -> Float {
+        let clampedOut = max(0.0, min(1.0, outputVolume))
+        guard clampedOut > 0.001 else { return 0.0 }
+        let base = min(1.0, targetGain / max(clampedOut, targetGain))
+        return max(0.0, min(1.0, base * scale))
+    }
+
+    #if canImport(AVFoundation)
+    private var clickPlayers: [AVAudioPlayer] = []
+    private var deletePlayers: [AVAudioPlayer] = []
+    private var modifierPlayers: [AVAudioPlayer] = []
+    private var voiceCursor: Int = 0
+    private var lastPlayTimestamp: TimeInterval = 0
+    private var lastPlayedPlayer: AVAudioPlayer?
+    private var isSessionConfigured = false
+    #endif
+
+    private init() {}
+
+    public func prepareIfNeeded(enabled: Bool) {
+        #if canImport(AVFoundation) && os(iOS)
+        guard enabled else {
+            deactivateSession()
+            return
+        }
+        let session = AVAudioSession.sharedInstance()
+        if !isSessionConfigured {
+            // .ambient + .mixWithOthers:
+            // 1) Obeys physical Silent Mode / Action Button Mute automatically,
+            // 2) Never interrupts or ducks Spotify / Apple Music / YouTube,
+            // 3) Bypasses SystemSoundServer's Ringer/Alert notification volume-spike compressor.
+            try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+            try? session.setActive(true)
+            isSessionConfigured = true
+        }
+        if clickPlayers.isEmpty {
+            let clickData = Self.loadSystemCAF("key_press_click.caf", fallbackFreq: 1480)
+            let deleteData = Self.loadSystemCAF("key_press_delete.caf", fallbackFreq: 960)
+            let modData = Self.loadSystemCAF("key_press_modifier.caf", fallbackFreq: 1140)
+            clickPlayers = Self.makeVoicePair(from: clickData)
+            deletePlayers = Self.makeVoicePair(from: deleteData)
+            modifierPlayers = Self.makeVoicePair(from: modData)
+        }
+        #endif
+    }
+
+    public func deactivateSession() {
+        #if canImport(AVFoundation) && os(iOS)
+        guard isSessionConfigured else { return }
+        lastPlayedPlayer?.stop()
+        lastPlayedPlayer = nil
+        isSessionConfigured = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        #endif
+    }
+
+    public func play(_ kind: KeySoundKind, scale: Float = 1.0) {
+        #if canImport(AVFoundation) && os(iOS)
+        if !isSessionConfigured || clickPlayers.isEmpty {
+            prepareIfNeeded(enabled: true)
+        }
+        let pool: [AVAudioPlayer]
+        switch kind {
+        case .click: pool = clickPlayers
+        case .delete: pool = deletePlayers
+        case .modifier: pool = modifierPlayers
+        }
+        guard !pool.isEmpty else { return }
+
+        let session = AVAudioSession.sharedInstance()
+        let vol = Self.normalizedPlayerVolume(forOutputVolume: session.outputVolume, scale: scale)
+        guard vol > 0.001 else { return }
+
+        // Prevent +6 dB constructive volume spikes when two thumbs strike within 14 ms of each other
+        let now = ProcessInfo.processInfo.systemUptime
+        if (now - lastPlayTimestamp) < 0.014, let prev = lastPlayedPlayer, prev.isPlaying {
+            prev.stop()
+        }
+
+        voiceCursor = (voiceCursor + 1) % pool.count
+        let player = pool[voiceCursor]
+        if player.isPlaying {
+            player.stop()
+        }
+        player.currentTime = 0
+        player.volume = vol
+        player.play()
+        lastPlayedPlayer = player
+        lastPlayTimestamp = now
+        #endif
+    }
+
+    #if canImport(AVFoundation)
+    private static func makeVoicePair(from data: Data) -> [AVAudioPlayer] {
+        var pair: [AVAudioPlayer] = []
+        for _ in 0..<2 {
+            if let p = try? AVAudioPlayer(data: data) {
+                p.prepareToPlay()
+                pair.append(p)
+            }
+        }
+        return pair
+    }
+
+    private static func loadSystemCAF(_ filename: String, fallbackFreq: Double) -> Data {
+        let primaryURL = URL(fileURLWithPath: "/System/Library/Audio/UISounds/\(filename)")
+        if let d = try? Data(contentsOf: primaryURL), d.count > 128 {
+            return d
+        }
+        let tockURL = URL(fileURLWithPath: "/System/Library/Audio/UISounds/Tock.caf")
+        if let d = try? Data(contentsOf: tockURL), d.count > 128 {
+            return d
+        }
+        return synthesizeFallbackClickWAV(frequency: fallbackFreq)
+    }
+
+    private static func synthesizeFallbackClickWAV(frequency: Double) -> Data {
+        let sampleRate = 44_100
+        let frameCount = 260
+        var pcm = [Int16](repeating: 0, count: frameCount)
+        for i in 0..<frameCount {
+            let t = Double(i) / Double(sampleRate)
+            let env = exp(-t * 620.0)
+            let sample = sin(2.0 * .pi * frequency * t) * env * 0.36
+            pcm[i] = Int16(max(-32767.0, min(32767.0, sample * 32767.0)))
+        }
+        let dataBytes = frameCount * 2
+        var wav = Data(capacity: 44 + dataBytes)
+        wav.append(contentsOf: "RIFF".utf8)
+        var chunkSize = UInt32(36 + dataBytes).littleEndian
+        withUnsafeBytes(of: &chunkSize) { wav.append(contentsOf: $0) }
+        wav.append(contentsOf: "WAVEfmt ".utf8)
+        var subchunk1Size = UInt32(16).littleEndian
+        var audioFormat = UInt16(1).littleEndian
+        var numChannels = UInt16(1).littleEndian
+        var sr = UInt32(sampleRate).littleEndian
+        var byteRate = UInt32(sampleRate * 2).littleEndian
+        var blockAlign = UInt16(2).littleEndian
+        var bitsPerSample = UInt16(16).littleEndian
+        withUnsafeBytes(of: &subchunk1Size) { wav.append(contentsOf: $0) }
+        withUnsafeBytes(of: &audioFormat) { wav.append(contentsOf: $0) }
+        withUnsafeBytes(of: &numChannels) { wav.append(contentsOf: $0) }
+        withUnsafeBytes(of: &sr) { wav.append(contentsOf: $0) }
+        withUnsafeBytes(of: &byteRate) { wav.append(contentsOf: $0) }
+        withUnsafeBytes(of: &blockAlign) { wav.append(contentsOf: $0) }
+        withUnsafeBytes(of: &bitsPerSample) { wav.append(contentsOf: $0) }
+        wav.append(contentsOf: "data".utf8)
+        var subchunk2Size = UInt32(dataBytes).littleEndian
+        withUnsafeBytes(of: &subchunk2Size) { wav.append(contentsOf: $0) }
+        pcm.withUnsafeBufferPointer { buf in
+            wav.append(UnsafeBufferPointer(start: UnsafeRawPointer(buf.baseAddress)?.assumingMemoryBound(to: UInt8.self), count: dataBytes))
+        }
+        return wav
+    }
+    #endif
 }

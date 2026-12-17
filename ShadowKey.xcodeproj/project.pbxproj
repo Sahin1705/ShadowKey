@@ -224,10 +224,11 @@
 				};
 			};
 			buildConfigurationList = 3BB7E8C57F8FA41B3950BA6B /* Build configuration list for PBXProject "ShadowKey" */;
-			developmentRegion = en;
+			developmentRegion = tr;
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
+				tr,
 				en,
 			);
 			mainGroup = E57287F598C4E32B5B11047C;
@@ -483,7 +484,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.sahin.shadowkey.tests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ShadowKey.app/ShadowKey";
 			};
 			name = Debug;
@@ -500,7 +501,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.sahin.shadowkey.tests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ShadowKey.app/ShadowKey";
 			};
 			name = Release;

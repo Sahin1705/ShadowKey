@@ -42,6 +42,7 @@ final class AppViewModel: ObservableObject {
     }
     @Published var clips: [ClipItem] = []
     @Published var shortcuts: [TextShortcut] = []
+    @Published var learnedWords: [LearnedWordEntry] = []
     @Published var isKeyboardEnabled = false
     @Published var toastMessage: String?
 
@@ -81,6 +82,7 @@ final class AppViewModel: ObservableObject {
     }
 
     private func syncExternalSettingsIfNeeded() {
+        learnedWords = store.loadLearnedWords()
         let latest = store.loadSettings()
         guard latest != settings else { return }
         isApplyingExternalSettings = true
@@ -94,6 +96,7 @@ final class AppViewModel: ObservableObject {
         isApplyingExternalSettings = false
         clips = store.loadClips()
         shortcuts = store.loadShortcuts()
+        learnedWords = store.loadLearnedWords()
         checkKeyboardStatus()
     }
 
@@ -139,7 +142,27 @@ final class AppViewModel: ObservableObject {
 
     func resetLearnedWords() {
         store.resetLearnedWords()
+        learnedWords = []
         notifySuccess("Kelime hafızası sıfırlandı")
+    }
+
+    func deleteLearnedWord(_ word: String) {
+        if store.deleteLearnedWord(word) {
+            learnedWords = store.loadLearnedWords()
+            notifySuccess("“\(word)” hafızadan silindi")
+        }
+    }
+
+    @discardableResult
+    func addLearnedWord(_ rawWord: String) -> Bool {
+        let clean = rawWord.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard store.addLearnedWord(clean) else {
+            notifySuccess("Geçerli bir kelime girin (2–28 harf)")
+            return false
+        }
+        learnedWords = store.loadLearnedWords()
+        notifySuccess("“\(ShadowKeyText.lower(clean))” sözlüğe eklendi")
+        return true
     }
 
     func makeBackupDocument() -> NumBoardBackupDocument? {
@@ -233,6 +256,30 @@ struct RootTabView: View {
     @State private var showingFullGuide = false
     @State private var onboardingInitialStep: OnboardingStep?
 
+    private var effectiveAppColorScheme: ColorScheme? {
+        if selectedTab == 1, let preview = boothColorOverride {
+            return preview
+        }
+        return vm.settings.appAppearanceMode.preferredColorScheme
+    }
+
+    private func syncNormalWindowAppearance(_ scheme: ColorScheme?) {
+        let style: UIUserInterfaceStyle
+        switch scheme {
+        case .light: style = .light
+        case .dark: style = .dark
+        case nil: style = .unspecified
+        @unknown default: style = .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for win in ws.windows where win.windowLevel == .normal {
+                win.overrideUserInterfaceStyle = style
+                win.backgroundColor = .systemGroupedBackground
+            }
+        }
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             TabView(selection: $selectedTab) {
@@ -300,13 +347,18 @@ struct RootTabView: View {
                 .allowsHitTesting(false)
             }
         }
-        .preferredColorScheme(selectedTab == 1 ? boothColorOverride : nil)
+        .preferredColorScheme(effectiveAppColorScheme)
         .onChange(of: selectedTab) { _, newTab in
             if newTab != 1 && boothColorOverride != nil {
                 boothColorOverride = nil
             }
+            syncNormalWindowAppearance(effectiveAppColorScheme)
+        }
+        .onChange(of: vm.settings.appAppearanceMode) { _, _ in
+            syncNormalWindowAppearance(effectiveAppColorScheme)
         }
         .onAppear {
+            syncNormalWindowAppearance(effectiveAppColorScheme)
             if !hasCompletedOnboarding {
                 onboardingInitialStep = .welcome
             }
@@ -481,22 +533,52 @@ struct HomeKeyboardTab: View {
 
     private var visualThemeSection: some View {
         Section {
-            LazyVGrid(columns: themeColumns, spacing: 12) {
-                ForEach(ThemeCardSpec.all) { spec in
-                    ThemePreviewCard(
-                        spec: spec,
-                        isSelected: vm.settings.theme == spec.theme
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    ChoicePillButton(
+                        title: "Otomatik",
+                        icon: "circle.lefthalf.filled",
+                        isSelected: vm.settings.appearanceMode == .system
                     ) {
                         vm.playSelectionTap()
-                        vm.settings.theme = spec.theme
+                        vm.settings.appearanceMode = .system
+                    }
+                    ChoicePillButton(
+                        title: "Açık Tema",
+                        icon: "sun.max.fill",
+                        isSelected: vm.settings.appearanceMode == .light
+                    ) {
+                        vm.playSelectionTap()
+                        vm.settings.appearanceMode = .light
+                    }
+                    ChoicePillButton(
+                        title: "Koyu Tema",
+                        icon: "moon.stars.fill",
+                        isSelected: vm.settings.appearanceMode == .dark
+                    ) {
+                        vm.playSelectionTap()
+                        vm.settings.appearanceMode = .dark
+                    }
+                }
+
+                LazyVGrid(columns: themeColumns, spacing: 12) {
+                    ForEach(ThemeCardSpec.all) { spec in
+                        ThemePreviewCard(
+                            spec: spec,
+                            appearanceMode: vm.settings.appearanceMode,
+                            isSelected: vm.settings.theme == spec.theme
+                        ) {
+                            vm.playSelectionTap()
+                            vm.settings.theme = spec.theme
+                        }
                     }
                 }
             }
             .padding(.vertical, 6)
         } header: {
-            Text("Tuş Stili (Gündüz & Gece Uyumlu)")
+            Text("Tema ve Tuş Stili")
         } footer: {
-            Text("Tüm stiller iPhone'un Açık/Koyu moduyla tek parça çalışır; dış çerçeveyle renk farkı oluşturmaz.")
+            Text("Otomatik seçeneği iPhone'un Gündüz/Gece moduna uyum sağlar; isterseniz klavyeyi her zaman Açık veya Koyu temaya sabitleyebilirsiniz.")
         }
     }
 
@@ -625,7 +707,7 @@ struct KeyboardBoothTab: View {
                 .padding(.bottom, 18)
             }
             .scrollDismissesKeyboard(.never)
-            .background(Color(.systemGroupedBackground))
+            .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("Canlı Kabin")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -662,7 +744,7 @@ struct KeyboardBoothTab: View {
                 if previewColorScheme != nil {
                     previewColorScheme = nil
                 }
-                applyWindowInterfaceStyle(nil)
+                applyWindowInterfaceStyle(vm.settings.appAppearanceMode.preferredColorScheme)
             }
             .onChange(of: boothText) { _, newValue in
                 updateWPM(for: newValue)
@@ -706,7 +788,7 @@ struct KeyboardBoothTab: View {
                     case .prose:
                         TextField(selectedMode.prompt, text: $boothText, axis: .vertical)
                             .focused($focusedMode, equals: .prose)
-                            .lineLimit(2...3)
+                            .lineLimit(2...5)
                     case .number:
                         TextField(selectedMode.prompt, text: $boothText)
                             .keyboardType(.decimalPad)
@@ -894,6 +976,21 @@ struct KeyboardBoothTab: View {
                         vm.settings.showSymbolHints.toggle()
                     }
 
+                    boothQuickToggle(
+                        title: "Tuş Sesi",
+                        icon: "speaker.wave.2.fill",
+                        isOn: vm.settings.keyClickSound
+                    ) {
+                        vm.settings.keyClickSound.toggle()
+                        if vm.settings.keyClickSound {
+                            StableKeySoundEngine.shared.prepareIfNeeded(enabled: true)
+                            StableKeySoundEngine.shared.play(.click)
+                        } else {
+                            vm.playSelectionTap()
+                            StableKeySoundEngine.shared.deactivateSession()
+                        }
+                    }
+
                     Button {
                         let all = HapticLevel.allCases
                         let nextIdx = ((all.firstIndex(of: vm.settings.haptic) ?? 0) + 1) % all.count
@@ -946,8 +1043,11 @@ struct KeyboardBoothTab: View {
         }
         for scene in UIApplication.shared.connectedScenes {
             guard let ws = scene as? UIWindowScene else { continue }
-            for win in ws.windows {
+            // Only modify the app's normal UIWindow — never touch UITextEffectsWindow / UIRemoteKeyboardWindow
+            // (setting backgroundColor on system overlay windows paints an opaque curtain over the entire app!)
+            for win in ws.windows where win.windowLevel == .normal {
                 win.overrideUserInterfaceStyle = style
+                win.backgroundColor = .systemGroupedBackground
             }
         }
     }
@@ -1357,14 +1457,48 @@ struct TypingPreferencesTab: View {
     @State private var showingBackupImporter = false
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.24"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "23"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "24"
         return "v\(ver) (Build \(build))"
     }
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack(spacing: 8) {
+                        ChoicePillButton(
+                            title: "Otomatik",
+                            icon: "circle.lefthalf.filled",
+                            isSelected: vm.settings.appAppearanceMode == .system
+                        ) {
+                            vm.playSelectionTap()
+                            vm.settings.appAppearanceMode = .system
+                        }
+                        ChoicePillButton(
+                            title: "Açık Tema",
+                            icon: "sun.max.fill",
+                            isSelected: vm.settings.appAppearanceMode == .light
+                        ) {
+                            vm.playSelectionTap()
+                            vm.settings.appAppearanceMode = .light
+                        }
+                        ChoicePillButton(
+                            title: "Koyu Tema",
+                            icon: "moon.stars.fill",
+                            isSelected: vm.settings.appAppearanceMode == .dark
+                        ) {
+                            vm.playSelectionTap()
+                            vm.settings.appAppearanceMode = .dark
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("Uygulama Teması")
+                } footer: {
+                    Text("NumBoard uygulamasının görünümünü sistemden bağımsız olarak Açık veya Koyu temaya sabitleyebilirsiniz.")
+                }
+
                 Section("Ses ve Titreşim") {
                     HStack(spacing: 13) {
                         AppleIconBadge(symbol: "iphone.radiowaves.left.and.right", color: .orange)
@@ -1391,9 +1525,17 @@ struct TypingPreferencesTab: View {
                         symbol: "speaker.wave.2.fill",
                         color: .pink,
                         title: "Tuş Sesi",
-                        subtitle: "Yazarken klasik iPhone klavye tık sesi çıkarır",
+                        subtitle: "Kendi kendine yükselmeyen, sabit seviyeli orijinal Apple tuş sesi",
                         isOn: $vm.settings.keyClickSound
                     )
+                    .onChange(of: vm.settings.keyClickSound) { _, isOn in
+                        if isOn {
+                            StableKeySoundEngine.shared.prepareIfNeeded(enabled: true)
+                            StableKeySoundEngine.shared.play(.click)
+                        } else {
+                            StableKeySoundEngine.shared.deactivateSession()
+                        }
+                    }
                 }
 
                 Section("Akıllı Yazım Yardımcıları") {
@@ -1493,7 +1635,7 @@ struct TypingPreferencesTab: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("İmleç Kaydırma Hızı")
                                     .font(.body)
-                                Text("Boşluk tuşuna basılı tutup sağa sola çekerken imleç hızı")
+                                Text("Boşluk tuşuna basılı tutup sağa-sola ve yukarı-aşağı çekerken imleç hızı")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
@@ -1590,6 +1732,28 @@ struct TypingPreferencesTab: View {
                         .padding(.vertical, 2)
                     }
                     .buttonStyle(.plain)
+
+                    NavigationLink {
+                        LearnedWordsManagerView(vm: vm)
+                    } label: {
+                        HStack(spacing: 13) {
+                            AppleIconBadge(symbol: "character.book.closed.fill", color: .purple)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Öğrenilen Kelimelerim")
+                                    .foregroundStyle(.primary)
+                                Text("Yanlış öğrenilen tekil kelimeleri arayın, silin veya özel kelime ekleyin")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if !vm.learnedWords.isEmpty {
+                                Text("\(vm.learnedWords.count)")
+                                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
 
                     Button(role: .destructive) {
                         confirmingResetWords = true
@@ -2285,7 +2449,7 @@ private struct FullFeaturesGuideSheet: View {
             symbol: "textformat.123",
             color: .orange,
             title: "123 Tuşuna Basılı Tutup Sürükleyerek Seçme",
-            detail: "Sol alttaki 123 tuşuna basıp parmağınızı kaldırmadan istediğiniz noktalama işaretine veya rakama sürükleyip bırakın. İşaret anında yazılır ve klavye kendiliğinden harflere (ABC) döner. Sürüklerken #+= üzerinden geçerek ikinci sembol sayfasına da ulaşabilirsiniz."
+            detail: "Sol alttaki 123 tuşuna basıp parmağınızı kaldırmadan istediğiniz noktalama işaretine veya rakama sürükleyip bırakın. İşaret anında yazılır ve klavye kendiliğinden harflere (ABC) döner. Sürüklerken #+= ve ±∞ üzerinden geçerek tüm ek sembol sayfalarına da ulaşabilirsiniz."
         ),
         GuideEntry(
             category: "Pratik Parmak Hareketleri",
@@ -2738,6 +2902,132 @@ private struct SetupStepRow: View {
     }
 }
 
+// MARK: - Personal Learned Words Manager (Search, Single-Word Delete & Custom Word Teach)
+
+private struct LearnedWordsManagerView: View {
+    @ObservedObject var vm: AppViewModel
+    @State private var searchText = ""
+    @State private var newWordDraft = ""
+
+    private var filteredWords: [LearnedWordEntry] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return vm.learnedWords }
+        let foldedQ = TurkishPredictor.foldASCII(q)
+        let lowerQ = ShadowKeyText.lower(q)
+        return vm.learnedWords.filter { entry in
+            entry.word.contains(lowerQ) || TurkishPredictor.foldASCII(entry.word).contains(foldedQ)
+        }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 10) {
+                    TextField("Özel kelime ekle (soyad, marka, kısaltma)…", text: $newWordDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit {
+                            submitNewWord()
+                        }
+
+                    Button {
+                        submitNewWord()
+                    } label: {
+                        Text("Ekle")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .foregroundStyle(.white)
+                            .background(
+                                newWordDraft.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
+                                    ? Color.accentColor
+                                    : Color.gray.opacity(0.45),
+                                in: Capsule()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(newWordDraft.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
+                }
+            } footer: {
+                Text("Eklediğiniz kelimeler tahmin çubuğunda ve kaydırarak yazmada öncelik kazanır; tüm veriler %100 cihaz içinde tutulur.")
+            }
+
+            Section {
+                if vm.learnedWords.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "character.book.closed")
+                            .font(.system(size: 30))
+                            .foregroundStyle(.secondary)
+                        Text("Henüz Öğrenilen Kelime Yok")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Siz yazdıkça veya yukarıdan ekledikçe kişisel kelimeleriniz burada listelenir.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 22)
+                } else if filteredWords.isEmpty {
+                    Text("“\(searchText)” ile eşleşen kelime bulunamadı.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 8)
+                } else {
+                    ForEach(filteredWords) { entry in
+                        HStack(spacing: 12) {
+                            Text(entry.word)
+                                .font(.body.weight(.medium))
+
+                            Spacer()
+
+                            Text("\(entry.count)×")
+                                .font(.caption.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color(.tertiarySystemFill), in: Capsule())
+
+                            Button(role: .destructive) {
+                                vm.playSelectionTap()
+                                vm.deleteLearnedWord(entry.word)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.red.opacity(0.85))
+                                    .padding(4)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(entry.word) kelimesini sil")
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
+                                vm.deleteLearnedWord(entry.word)
+                            } label: {
+                                Label("Sil", systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Kişisel Sözlük (\(vm.learnedWords.count) / 15.000)")
+            }
+        }
+        .navigationTitle("Öğrenilen Kelimelerim")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "Kelimelerde ara…")
+        .onAppear {
+            vm.learnedWords = ShadowKeyStore.shared.loadLearnedWords()
+        }
+    }
+
+    private func submitNewWord() {
+        if vm.addLearnedWord(newWordDraft) {
+            newWordDraft = ""
+        }
+    }
+}
+
 private struct TipGuideRow: View {
     let symbol: String
     let color: Color
@@ -2774,7 +3064,10 @@ private struct ClipCardRow: View {
             return (title, .orange, "bookmark.fill")
         }
         if item.compactIBAN != nil {
-            return ("IBAN", .green, "creditcard.fill")
+            return ("Geçerli IBAN", .green, "checkmark.shield.fill")
+        }
+        if let warn = item.invalidIBANWarningText {
+            return (warn, .red, "exclamationmark.triangle.fill")
         }
         if item.compactPhone != nil {
             return ("Telefon", .teal, "phone.fill")
@@ -2798,6 +3091,16 @@ private struct ClipCardRow: View {
                         .padding(.vertical, 4)
                         .background(badge.color.opacity(0.14), in: Capsule())
                         .foregroundStyle(badge.color)
+                }
+
+                // Also warn when a custom-titled pinned snippet contains a malformed/incomplete TR IBAN
+                if item.title?.isEmpty == false, let warn = item.invalidIBANWarningText {
+                    Label(warn, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.red.opacity(0.14), in: Capsule())
+                        .foregroundStyle(.red)
                 }
 
                 if item.isPinned {
@@ -2936,8 +3239,19 @@ private struct ThemeCardSpec: Identifiable {
     ]
 }
 
+private extension KeyboardAppearanceMode {
+    var preferredColorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 private struct ThemePreviewCard: View {
     let spec: ThemeCardSpec
+    let appearanceMode: KeyboardAppearanceMode
     let isSelected: Bool
     let onTap: () -> Void
 
@@ -2984,9 +3298,18 @@ private struct ThemePreviewCard: View {
 
     private var miniKeyboardPreview: some View {
         ZStack {
-            HStack(spacing: 0) {
-                spec.lightCanvas
-                spec.darkCanvas
+            Group {
+                switch appearanceMode {
+                case .system:
+                    HStack(spacing: 0) {
+                        spec.lightCanvas
+                        spec.darkCanvas
+                    }
+                case .light:
+                    spec.lightCanvas
+                case .dark:
+                    spec.darkCanvas
+                }
             }
 
             VStack(spacing: 4) {
@@ -3006,11 +3329,20 @@ private struct ThemePreviewCard: View {
                 }
                 HStack(spacing: 4) {
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(spec.lightKey)
+                        .fill(appearanceMode == .dark ? spec.darkKey : spec.lightKey)
                         .frame(width: 18, height: 11)
-                    HStack(spacing: 0) {
-                        spec.lightKey
-                        spec.darkKey
+                    Group {
+                        switch appearanceMode {
+                        case .system:
+                            HStack(spacing: 0) {
+                                spec.lightKey
+                                spec.darkKey
+                            }
+                        case .light:
+                            spec.lightKey
+                        case .dark:
+                            spec.darkKey
+                        }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                     .frame(maxWidth: .infinity)
@@ -3025,7 +3357,11 @@ private struct ThemePreviewCard: View {
     }
 
     private func keyFill(forColumn idx: Int, total: Int) -> Color {
-        idx < (total / 2) ? spec.lightKey : spec.darkKey
+        switch appearanceMode {
+        case .light: return spec.lightKey
+        case .dark: return spec.darkKey
+        case .system: return idx < (total / 2) ? spec.lightKey : spec.darkKey
+        }
     }
 }
 
@@ -3054,6 +3390,98 @@ private struct AppReleaseNote: Identifiable {
 
     static let history: [AppReleaseNote] = [
         AppReleaseNote(
+            version: "v1.0",
+            build: "Build 32",
+            title: "App Store Yayın Adayı & Küre Tuşu (Guideline 4.4.1) Desteği",
+            highlights: [
+                "Home tuşlu iPhone ve iPad uyumluluk ekranlarında (needsInputModeSwitchKey) otomatik Next Keyboard küre tuşu (handleInputModeList) eklendi.",
+                "Tüm proje hedefleri iPhone (TARGETED_DEVICE_FAMILY = 1) olarak eşitlendi ve sürüm 1.0'a yükseltildi."
+            ],
+            isCurrent: true
+        ),
+        AppReleaseNote(
+            version: "v0.32",
+            build: "Build 31",
+            title: "Ayarlar'da Uygulama Teması Seçici (Otomatik / Açık / Koyu)",
+            highlights: [
+                "Ayarlar sekmesine NumBoard uygulamasının kendi görünümü için Otomatik, Açık Tema ve Koyu Tema seçici eklendi."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.31",
+            build: "Build 30",
+            title: "Klavyem Sekmesine Otomatik / Açık / Koyu Tema Seçici",
+            highlights: [
+                "Klavyem sekmesindeki tuş stili kartlarının üstüne Otomatik (Sistem), Açık Tema ve Koyu Tema seçici eklendi; önizleme kartları seçilen moda göre canlı güncellenir."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.30",
+            build: "Build 29",
+            title: "Kararlı Sistem Teması Eşitlemesi & Kabin Siyah Ekran Düzeltmesi",
+            highlights: [
+                "Klavye açılışında XPC pencere bağlanmadan önce traitCollection'ın belirsiz (.unspecified) dönmesi sebebiyle oluşan rastgele beyaz/koyu tema kayması giderildi; görünüm artık viewDidAppear, layout ve textWillChange anlarında birebir kilitlenir.",
+                "Kabin sekmesinde Sistem / Gündüz / Gece modlarına geçerken sistem klavye katman penceresinin (UITextEffectsWindow) boyanmasıyla oluşan siyah ekran hatası giderildi."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.29",
+            build: "Build 28",
+            title: "1:1 Orijinal iOS Sembol Dizilimi, Uzun Basış Şeridi & ±∞ Ek Sayfası",
+            highlights: [
+                "123 ve #+= sembol sayfalarındaki tüm rakam ve işaretler, yerleşik iOS Türkçe klavyesiyle %100 birebir aynı 4 satırlı konumlara (1–0 / - / : ; ( ) ₺ & @ \" / . , ? ! ' ve [ ] { } # % ^ * + = / _ \\ | ~ < > € $ £ •) oturtuldu.",
+                "Orijinal iOS uzun basış çoklu seçim şeridi (0 → °, ₺ → $ € ¥ £ ₽ ₩, \" → ” “ » «, ' → ’ ‘ `, . → …, a/i/u → â/î/û) eklendi.",
+                "#+= sayfasının altındaki ±∞ tuşuyla matematik, ok, kripto ve telif simgeleri (₿, ±, ×, ÷, ≈, ≠, ≤, ≥, √, ∞, ←, →, ↑, ↓, ©, ®, ™) 3. ek sembol sayfasına taşındı."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.28",
+            build: "Build 27",
+            title: "2 Boyutlu (Yukarı/Aşağı & Sağ/Sol) Boşluk Trackpad",
+            highlights: [
+                "Boşluk tuşuna basılı tutup yukarı ve aşağı çekildiğinde hem alt satırlara (Enter) hem de uzun paragraflardaki sarılmış satırlara (word-wrap) aynı sütun hizasını koruyarak geçiş yapar.",
+                "Eksen konisi filtresi sayesinde yatay kelime kaydırmalarında yanlışlıkla üst satıra atlamaz, dikey çekişlerde ise sağa-sola kaymadan düz iner/çıkar."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.27",
+            build: "Build 26",
+            title: "Sabit Seviyeli Apple Tuş Sesi, Seçim Barı, MOD-97 IBAN & Sözlük Yönetimi",
+            highlights: [
+                "Orijinal iOS harf, silme ve boşluk/özel tuş sesleri eklendi; bildirim geldiğinde veya ses %100 açıkken kendi kendine yükselmeyen sabit ses seviyesi motoru kuruldu.",
+                "Metin seçildiğinde üst şerit otomatik olarak tek dokunuşluk 'Kopyala | Kes | Yapıştır' hızlı eylem barına dönüşür.",
+                "Pano ve Panom sekmesine çevrimdışı ISO 13616 MOD-97 gerçek IBAN doğrulaması (✓ Geçerli IBAN / ⚠️ Eksik veya Hatalı IBAN uyarısı) eklendi.",
+                "Ayarlar → Öğrenilen Kelimelerim ekranı ile tüm hafızayı sıfırlamadan tekil kelimeleri arama, silme ve özel kelime ekleme desteği getirildi.",
+                "iOS 27 Karanlık ve Renkli ana ekran uygulama ikonu varyantları ile Türkçe TestFlight yerelleştirme bildirimleri eklendi."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.26",
+            build: "Build 25",
+            title: "Hızlı İşaretlendirme Sonrası Otomatik Boşluk",
+            highlights: [
+                "123 tuşuna basılı tutup kaydırarak (veya 123'ü basılı tutup diğer parmakla dokunarak / harflere uzun basarak) virgül, nokta, soru ve ünlem işareti konulduğunda arkasına otomatik boşluk eklenir ve cümle sonlarında büyük harf açılır.",
+                "Sayısal ifadeler (14,50 / 1.000 / 14:30) ile e-posta/URL yazımı bozulmaz; refleksle fazladan basılan boşluk tuşu çift boşluk üretmez."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
+            version: "v0.25",
+            build: "Build 24",
+            title: "Kabin Köşe Boşluğu & Pano Kavis Hizası",
+            highlights: [
+                "Kabin ekranında klavye açıldığında yuvarlak klavye köşelerinin dışındaki üçgen boşlukta kalan beyaz pencere zemini (.ignoresSafeArea) giderildi.",
+                "Üst şeritteki Pano simgesine kavisli sol üst köşeye göre 5pt optik nefes payı eklendi."
+            ],
+            isCurrent: false
+        ),
+        AppReleaseNote(
             version: "v0.24",
             build: "Build 23",
             title: "Akıllı Gündüz/Gece Tuş Stilleri & Sıfır Çerçeve Farkı",
@@ -3061,7 +3489,7 @@ private struct AppReleaseNote: Identifiable {
                 "Telefon Açık moddayken koyu temaların dış iOS kapsülünde beyaz çerçeve oluşturmasına yol açan ayrı Açık/Koyu zemin ayrımı kaldırılarak, iOS 27 dış camıyla %100 tek parça çalışan 4 akıllı Tuş Stili'ne (Orijinal iOS, Derin Antrasit, Çerçevesiz, Yüksek Kontrast) geçildi.",
                 "Kabin sekmesine 'Sistem / ☀️ Gündüz / 🌙 Gece' canlı önizleme anahtarı eklendi; basıldığında iOS dış kapsülü ve 😊/🎤 barı dahil tüm klavye tek parça halinde mod değiştirir."
             ],
-            isCurrent: true
+            isCurrent: false
         ),
         AppReleaseNote(
             version: "v0.23",
@@ -3149,16 +3577,6 @@ private struct AppReleaseNote: Identifiable {
             highlights: [
                 "Pano çekmecesi açıkken öğe silindiğinde, geçmiş temizlendiğinde veya sabitlendiğinde üstteki Pano (N) sayacının anında güncellenmesi sağlandı.",
                 "Pano açıkken dış uygulamalardan yeni bir metin kopyalandığında panoyu kapatıp açmaya gerek kalmadan listenin ve sayacın canlı yenilenmesi eklendi."
-            ],
-            isCurrent: false
-        ),
-        AppReleaseNote(
-            version: "v0.15",
-            build: "Build 14",
-            title: "Sade Üst Şerit & Sistem Emoji Bütünlüğü",
-            highlights: [
-                "Sistemin kendi tam emoji klavyesi alttan doğrudan açıldığı için üst şeritteki gereksiz 😊 emoji ikonu ve çekmecesi kaldırılarak öneri alanı genişletildi.",
-                "Yazı içindeki akıllı Türkçe kelime → emoji önerileri (kalp → ❤️, tebrikler → 🎉, maşallah → 🧿) korundu."
             ],
             isCurrent: false
         )

@@ -396,10 +396,22 @@ private final class ClipCell: UITableViewCell {
         contentLabel.textColor = isLight ? UIColor(white: 0.08, alpha: 1) : UIColor(white: 0.95, alpha: 1)
         selectedBackgroundView?.backgroundColor = isLight ? UIColor(white: 0, alpha: 0.08) : UIColor(white: 0.14, alpha: 1)
 
-        if let badge = item.badgeLabel {
-            badgeLabel.text = " \(badge) "
-            badgeLabel.textColor = isLight ? UIColor(white: 0.12, alpha: 1) : UIColor(white: 0.90, alpha: 1)
-            badgeLabel.backgroundColor = isLight ? UIColor(white: 0.96, alpha: 1) : UIColor(white: 0.18, alpha: 1)
+        if item.hasInvalidIBAN {
+            let warn = (item.ibanCheck == .invalidChecksum) ? "⚠️ Hatalı IBAN" : "⚠️ Eksik IBAN"
+            badgeLabel.text = " \(warn) "
+            badgeLabel.textColor = .white
+            badgeLabel.backgroundColor = UIColor.systemRed.withAlphaComponent(0.88)
+            badgeLabel.isHidden = false
+        } else if let badge = item.badgeLabel {
+            let displayBadge = (badge == "IBAN") ? "✓ IBAN" : badge
+            badgeLabel.text = " \(displayBadge) "
+            if badge == "IBAN" {
+                badgeLabel.textColor = isLight ? UIColor(red: 0.05, green: 0.48, blue: 0.20, alpha: 1) : UIColor(red: 0.30, green: 0.88, blue: 0.48, alpha: 1)
+                badgeLabel.backgroundColor = isLight ? UIColor.systemGreen.withAlphaComponent(0.18) : UIColor.systemGreen.withAlphaComponent(0.20)
+            } else {
+                badgeLabel.textColor = isLight ? UIColor(white: 0.12, alpha: 1) : UIColor(white: 0.90, alpha: 1)
+                badgeLabel.backgroundColor = isLight ? UIColor(white: 0.96, alpha: 1) : UIColor(white: 0.18, alpha: 1)
+            }
             badgeLabel.isHidden = false
         } else {
             badgeLabel.text = nil
@@ -449,8 +461,8 @@ private final class ClipCell: UITableViewCell {
         var textX: CGFloat = w < 350 ? 10 : 14
         if !badgeLabel.isHidden, let bText = badgeLabel.text {
             let measured = ceil((bText as NSString).size(withAttributes: [.font: badgeLabel.font as Any]).width) + 6
-            let maxBadge = max(44, (w - rightReserved - textX) * 0.36)
-            let badgeW = min(min(92, maxBadge), measured)
+            let maxBadge = max(44, (w - rightReserved - textX) * 0.42)
+            let badgeW = min(min(112, maxBadge), measured)
             badgeLabel.frame = CGRect(x: textX, y: (h - 20) / 2, width: badgeW, height: 20)
             textX += badgeW + 6
         }

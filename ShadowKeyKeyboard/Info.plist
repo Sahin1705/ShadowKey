@@ -12,14 +12,18 @@
     <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>tr</string>
+    </array>
     <key>CFBundleName</key>
     <string>$(PRODUCT_NAME)</string>
     <key>CFBundlePackageType</key>
     <string>XPC!</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.24</string>
+    <string>1.0</string>
     <key>CFBundleVersion</key>
-    <string>23</string>
+    <string>32</string>
     <key>NSExtension</key>
     <dict>
         <key>NSExtensionAttributes</key>
