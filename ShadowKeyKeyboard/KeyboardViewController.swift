@@ -210,8 +210,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private lazy var predictor = TurkishPredictor(store: store)
     private let swipeDecoder = TurkishSwipeDecoder()
     private var settings = ShadowKeySettings()
-    private var palette = Palette.make(for: .iosAuto)
+    private var palette = Palette.make(for: .iosAuto, systemDark: false)
     private var lastObservedDarkAppearance: Bool?
+    private var appearanceSyncWorkItems: [DispatchWorkItem] = []
 
     private var page: Page = .letters
     private var shiftMode: ShiftMode = .shifted
@@ -406,6 +407,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         stopLongPressTimer()
         stopSpaceTrackpadTimer()
         stopClipboardWatchTimer()
+        cancelPendingAppearanceSyncs()
         unregisterSettingsDarwinObserver()
         NotificationCenter.default.removeObserver(self)
     }
@@ -435,6 +437,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
             self.syncSystemAppearanceIfNeeded(force: true)
+        }
+        view.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: UIView, _) in
+            self?.syncSystemAppearanceIfNeeded(force: true)
         }
 
         NotificationCenter.default.addObserver(
@@ -499,8 +504,10 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         super.viewWillAppear(animated)
         inputView?.allowsSelfSizing = true
         settings = store.loadSettings()
+        applyExtensionInterfaceStyleOverride()
         syncClipboardIfNeeded()
         predictor.reloadMemory()
+        lastObservedDarkAppearance = nil
         let darkNow = isSystemDarkAppearance
         lastObservedDarkAppearance = darkNow
         palette = Palette.make(for: settings.theme, systemDark: darkNow)
@@ -513,13 +520,32 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         prepareHaptics()
     }
 
+    private func cancelPendingAppearanceSyncs() {
+        appearanceSyncWorkItems.forEach { $0.cancel() }
+        appearanceSyncWorkItems.removeAll(keepingCapacity: true)
+    }
+
+    private func schedulePostAppearAppearanceSyncs() {
+        cancelPendingAppearanceSyncs()
+        // Host apps like Gemini/Chrome/WebKit can deliver `keyboardAppearance` or remote window traits 50-300ms after cold XPC launch
+        for delay in [0.0, 0.05, 0.16, 0.35] {
+            let item = DispatchWorkItem { [weak self] in
+                self?.syncSystemAppearanceIfNeeded()
+            }
+            appearanceSyncWorkItems.append(item)
+            if delay == 0.0 {
+                DispatchQueue.main.async(execute: item)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+            }
+        }
+    }
+
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // Re-sync appearance once the XPC remote window & host keyboardAppearance finish attaching
         syncSystemAppearanceIfNeeded()
-        DispatchQueue.main.async { [weak self] in
-            self?.syncSystemAppearanceIfNeeded()
-        }
+        schedulePostAppearAppearanceSyncs()
         // Force host XPC platter to commit full self-sizing height on cold first open
         let targetH = desiredTotalHeight()
         preferredContentSize = CGSize(width: 0, height: targetH)
@@ -545,6 +571,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         stopLongPressTimer()
         stopSpaceTrackpadTimer()
         stopClipboardWatchTimer()
+        cancelPendingAppearanceSyncs()
         swipeTrailView.clearImmediately()
         keyCallout.hide()
         StableKeySoundEngine.shared.deactivateSession()
@@ -563,6 +590,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             // Host app committed XPC cursor move -> allow fresh surrounding paragraphs to stream in
             trackpadVirtualSnapshot = nil
         }
+        syncSystemAppearanceIfNeeded()
         checkExternalPasteboardChangeIfNeeded()
         schedulePredictionsRefresh()
     }
