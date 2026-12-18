@@ -182,17 +182,20 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         let ud = UserDefaults(suiteName: ShadowKeyStore.appGroupID) ?? .standard
         ud.set(isDark, forKey: cachedSystemDarkKey)
     }
+
+    // Process-wide foreground appearance lock (survives KeyboardViewController recreation & documentIdentifier churn)
+    private static var committedForegroundIsDark: Bool?
+    private static var postBackgroundLockedIsDark: Bool?
+    private static var isHostResignedOrBackgrounded = false
+    private static var didDetachOrBackgroundDuringResign = false
+    private static var foregroundCommitWorkItem: DispatchWorkItem?
+    private static var foregroundDismissUnlockWorkItem: DispatchWorkItem?
+
     private var palette = Palette.make(for: .iosAuto, forcedDark: false)
     private var lastObservedForcedDark: Bool?
     private var appearanceSyncWorkItems: [DispatchWorkItem] = []
     private weak var observedTraitWindow: UIWindow?
     private var windowTraitRegistration: UITraitChangeRegistration?
-    private var isHostResignedOrBackgrounded = false
-    private var preResignCandidateIsDark: Bool?
-    private var preResignDocumentID: UUID?
-    private var preBackgroundLockedIsDark: Bool?
-    private var lockedDocumentID: UUID?
-    private var lastForegroundActiveUptime: TimeInterval = 0
 
     private var page: Page = .letters
     private var shiftMode: ShiftMode = .shifted
@@ -361,49 +364,49 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     ///    resets `textDocumentProxy.keyboardAppearance` from `.light` to `.default`. Locking the pre-resign
     ///    theme across `DidEnterBackground` until the text session ends or `documentIdentifier` changes
     ///    keeps background -> foreground resume 100% immune to snapshot poisoning.
+    private func scheduleCommittedForegroundTheme(isDark: Bool, explicitFromProxy: Bool) {
+        Self.foregroundCommitWorkItem?.cancel()
+        Self.foregroundCommitWorkItem = nil
+        guard !Self.isHostResignedOrBackgrounded, Self.postBackgroundLockedIsDark == nil else { return }
+        let item = DispatchWorkItem {
+            guard !Self.isHostResignedOrBackgrounded, Self.postBackgroundLockedIsDark == nil else { return }
+            Self.committedForegroundIsDark = isDark
+            if explicitFromProxy {
+                Self.recordVerifiedExplicitDark(isDark)
+            }
+        }
+        Self.foregroundCommitWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
+    }
+
     private var resolvedDarkAppearance: Bool {
         switch settings.appearanceMode {
         case .dark: return true
         case .light: return false
         case .system:
-            unlockBackgroundAppearanceIfSessionChanged()
-            if let locked = preBackgroundLockedIsDark {
+            if let locked = Self.postBackgroundLockedIsDark {
                 return locked
             }
             switch textDocumentProxy.keyboardAppearance {
             case .dark:
-                if !isHostResignedOrBackgrounded {
-                    Self.recordVerifiedExplicitDark(true)
-                }
+                scheduleCommittedForegroundTheme(isDark: true, explicitFromProxy: true)
                 return true
             case .light:
-                if !isHostResignedOrBackgrounded {
-                    Self.recordVerifiedExplicitDark(false)
-                }
+                scheduleCommittedForegroundTheme(isDark: false, explicitFromProxy: true)
                 return false
             default:
+                if let lastExplicit = Self.lastVerifiedExplicitDark {
+                    scheduleCommittedForegroundTheme(isDark: lastExplicit, explicitFromProxy: false)
+                    return lastExplicit
+                }
                 if let winStyle = viewIfLoaded?.window?.traitCollection.userInterfaceStyle,
                    winStyle != .unspecified {
                     let winDark = (winStyle == .dark)
-                    if !isHostResignedOrBackgrounded {
-                        Self.recordVerifiedExplicitDark(winDark)
-                    }
+                    scheduleCommittedForegroundTheme(isDark: winDark, explicitFromProxy: false)
                     return winDark
-                }
-                if let lastExplicit = Self.lastVerifiedExplicitDark {
-                    return lastExplicit
                 }
                 return traitCollection.userInterfaceStyle == .dark
             }
-        }
-    }
-
-    private func unlockBackgroundAppearanceIfSessionChanged() {
-        guard preBackgroundLockedIsDark != nil else { return }
-        let currentDocID = textDocumentProxy.documentIdentifier
-        if let lockedID = lockedDocumentID, currentDocID != lockedID {
-            preBackgroundLockedIsDark = nil
-            lockedDocumentID = nil
         }
     }
 
@@ -424,8 +427,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     private var canTrustSystemTraitUpdate: Bool {
-        if isHostResignedOrBackgrounded { return false }
-        if preBackgroundLockedIsDark != nil { return false }
+        if Self.isHostResignedOrBackgrounded { return false }
+        if Self.postBackgroundLockedIsDark != nil { return false }
         return true
     }
 
@@ -443,54 +446,91 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     private func handleCanvasWindowAttachmentChanged(_ window: UIWindow?) {
         if window != nil {
-            unlockBackgroundAppearanceIfSessionChanged()
+            Self.foregroundDismissUnlockWorkItem?.cancel()
+            Self.foregroundDismissUnlockWorkItem = nil
             attachWindowTraitObserverIfNeeded()
             syncSystemAppearanceIfNeeded()
             schedulePostAppearAppearanceSyncs()
         } else {
+            Self.foregroundCommitWorkItem?.cancel()
+            Self.foregroundCommitWorkItem = nil
             cancelPendingAppearanceSyncs()
-            // If the keyboard window detaches while the host app is actively in the foreground
-            // (user dismissed the keyboard), release any prior background-snapshot lock so the
-            // next presentation resolves fresh system traits.
-            let sinceActive = ProcessInfo.processInfo.systemUptime - lastForegroundActiveUptime
-            if !isHostResignedOrBackgrounded && sinceActive > 0.45 {
-                preBackgroundLockedIsDark = nil
-                lockedDocumentID = nil
+            if Self.isHostResignedOrBackgrounded {
+                Self.didDetachOrBackgroundDuringResign = true
+            } else {
+                // Delay unlock by 0.35s: only release the background lock if the host app remained
+                // active in the foreground (i.e. the user dismissed the keyboard rather than swiping Home).
+                Self.foregroundDismissUnlockWorkItem?.cancel()
+                let unlockItem = DispatchWorkItem { [weak self] in
+                    guard !Self.isHostResignedOrBackgrounded else { return }
+                    if self?.viewIfLoaded?.window == nil {
+                        Self.postBackgroundLockedIsDark = nil
+                    }
+                }
+                Self.foregroundDismissUnlockWorkItem = unlockItem
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: unlockItem)
             }
         }
     }
 
     @objc private func handleHostAppWillResignActive(_ note: Notification) {
-        if !isHostResignedOrBackgrounded {
-            preResignCandidateIsDark = lastObservedForcedDark ?? resolvedDarkAppearance
-            preResignDocumentID = textDocumentProxy.documentIdentifier
+        Self.foregroundCommitWorkItem?.cancel()
+        Self.foregroundCommitWorkItem = nil
+        Self.foregroundDismissUnlockWorkItem?.cancel()
+        Self.foregroundDismissUnlockWorkItem = nil
+        if !Self.isHostResignedOrBackgrounded {
+            Self.didDetachOrBackgroundDuringResign = (viewIfLoaded?.window == nil)
+            if Self.postBackgroundLockedIsDark == nil {
+                Self.postBackgroundLockedIsDark = Self.committedForegroundIsDark
+                    ?? Self.lastVerifiedExplicitDark
+                    ?? lastObservedForcedDark
+                    ?? false
+            }
         }
-        isHostResignedOrBackgrounded = true
+        Self.isHostResignedOrBackgrounded = true
         cancelPendingAppearanceSyncs()
+        if settings.appearanceMode == .system,
+           let clean = Self.postBackgroundLockedIsDark,
+           lastObservedForcedDark != clean {
+            lastObservedForcedDark = clean
+            palette = Palette.make(for: settings.theme, forcedDark: clean)
+            refreshAllKeysAndTheme()
+        }
     }
 
     @objc private func handleHostAppDidEnterBackground(_ note: Notification) {
-        let fallback = lastObservedForcedDark ?? Self.lastVerifiedExplicitDark ?? false
-        if preBackgroundLockedIsDark == nil {
-            preBackgroundLockedIsDark = preResignCandidateIsDark ?? fallback
-            lockedDocumentID = preResignDocumentID ?? textDocumentProxy.documentIdentifier
+        Self.foregroundCommitWorkItem?.cancel()
+        Self.foregroundCommitWorkItem = nil
+        Self.foregroundDismissUnlockWorkItem?.cancel()
+        Self.foregroundDismissUnlockWorkItem = nil
+        Self.isHostResignedOrBackgrounded = true
+        Self.didDetachOrBackgroundDuringResign = true
+        if Self.postBackgroundLockedIsDark == nil {
+            Self.postBackgroundLockedIsDark = Self.committedForegroundIsDark
+                ?? Self.lastVerifiedExplicitDark
+                ?? lastObservedForcedDark
+                ?? false
         }
-        isHostResignedOrBackgrounded = true
         cancelPendingAppearanceSyncs()
     }
 
     @objc private func handleHostAppWillEnterForeground(_ note: Notification) {
-        // Keep `isHostResignedOrBackgrounded = true` through WillEnterForeground:
-        // `view.window` is still nil here and InputUI drops `keyboardAppearance` to `.default` ~54ms later.
+        Self.foregroundDismissUnlockWorkItem?.cancel()
+        Self.foregroundDismissUnlockWorkItem = nil
+        Self.isHostResignedOrBackgrounded = true
+        Self.didDetachOrBackgroundDuringResign = true
         cancelPendingAppearanceSyncs()
     }
 
     @objc private func handleHostAppDidBecomeActive(_ note: Notification) {
-        isHostResignedOrBackgrounded = false
-        lastForegroundActiveUptime = ProcessInfo.processInfo.systemUptime
-        unlockBackgroundAppearanceIfSessionChanged()
-        if preBackgroundLockedIsDark == nil {
-            syncSystemAppearanceIfNeeded()
+        Self.isHostResignedOrBackgrounded = false
+        if !Self.didDetachOrBackgroundDuringResign {
+            // Overlay-only pause (e.g. Control Center appearance toggle while keyboard stayed attached)
+            Self.postBackgroundLockedIsDark = nil
+        }
+        Self.didDetachOrBackgroundDuringResign = false
+        syncSystemAppearanceIfNeeded(force: true)
+        if Self.postBackgroundLockedIsDark == nil {
             schedulePostAppearAppearanceSyncs()
         }
     }
@@ -626,8 +666,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         guard updated != settings else { return }
         let prevHeight = desiredTotalHeight()
         if updated.appearanceMode != settings.appearanceMode {
-            preBackgroundLockedIsDark = nil
-            lockedDocumentID = nil
+            Self.postBackgroundLockedIsDark = nil
         }
         settings = updated
         let isDark = resolvedDarkAppearance
@@ -649,8 +688,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     public override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        isHostResignedOrBackgrounded = false
-        unlockBackgroundAppearanceIfSessionChanged()
+        Self.isHostResignedOrBackgrounded = false
         inputView?.allowsSelfSizing = true
         settings = store.loadSettings()
         syncClipboardIfNeeded()
@@ -678,7 +716,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         // Host apps like Gemini/Chrome/WebKit can deliver `keyboardAppearance` or remote window traits 40-320ms after XPC window attach
         for delay in [0.0, 0.04, 0.14, 0.32] {
             let item = DispatchWorkItem { [weak self] in
-                guard let self, !self.isHostResignedOrBackgrounded else { return }
+                guard let self, !Self.isHostResignedOrBackgrounded else { return }
                 self.syncSystemAppearanceIfNeeded()
             }
             appearanceSyncWorkItems.append(item)
@@ -714,10 +752,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     public override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if !isHostResignedOrBackgrounded {
-            preBackgroundLockedIsDark = nil
-            lockedDocumentID = nil
-        }
         predictionWorkItem?.cancel()
         predictor.flushIfNeeded(force: true)
         cancelAllCharTouches()
@@ -785,7 +819,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     private func syncSystemAppearanceIfNeeded(force: Bool = false) {
-        if isHostResignedOrBackgrounded && settings.appearanceMode == .system {
+        if Self.isHostResignedOrBackgrounded && settings.appearanceMode == .system {
             return
         }
         let isDark = resolvedDarkAppearance
