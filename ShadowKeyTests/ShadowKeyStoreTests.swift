@@ -472,8 +472,13 @@ final class ShadowKeyStoreTests: XCTestCase {
 
     @MainActor
     func testKeyboardExtensionColdLaunchAndMemoryFootprint() throws {
+        var clean = ShadowKeyStore.shared.loadSettings()
+        clean.appearanceMode = .system
+        clean.appAppearanceMode = .system
+        ShadowKeyStore.shared.saveSettings(clean)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let win = try XCTUnwrap(scene.windows.first)
+        win.overrideUserInterfaceStyle = .unspecified
         let tf = UITextField(frame: CGRect(x: 20, y: 120, width: 300, height: 44))
         tf.keyboardType = .default
         tf.text = "Merhaba NumBoard"
