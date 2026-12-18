@@ -169,9 +169,11 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private lazy var predictor = TurkishPredictor(store: store)
     private let swipeDecoder = TurkishSwipeDecoder()
     private var settings = ShadowKeySettings()
-    private var palette = Palette.make(for: .iosAuto, forcedDark: nil)
-    private var lastObservedForcedDark: Bool??
+    private var palette = Palette.make(for: .iosAuto, forcedDark: false)
+    private var lastObservedForcedDark: Bool?
     private var appearanceSyncWorkItems: [DispatchWorkItem] = []
+    private weak var observedTraitWindow: UIWindow?
+    private var windowTraitRegistration: UITraitChangeRegistration?
 
     private var page: Page = .letters
     private var shiftMode: ShiftMode = .shifted
@@ -329,10 +331,12 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private let sym3Row2 = ShadowKeyText.extraSymbols3Row2
     private let sym3Row3 = ShadowKeyText.extraSymbols3Row3
 
-    /// Returns `.some(true/false)` only when pinned by user settings or explicit host `keyboardAppearance`.
-    /// When `.none`, Palette uses live UIKit Dynamic `UIColor { traits in ... }` that CoreAnimation resolves
-    /// on the exact same frame and traitCollection as Apple's outer iOS 27 Liquid Glass capsule!
-    private var forcedDarkAppearance: Bool? {
+    /// Resolves whether the keyboard should render in Dark Mode.
+    /// Uses the hardware screen's `traitCollection` (not the extension VC's `traitCollection`) when in
+    /// `.system` + `.default`, because iOS 27's background App Switcher snapshotter mutates the remote
+    /// `UIInputViewController` window's `traitCollection` to `.dark` on backgrounding and fails to restore
+    /// it to `.light` when returning from background (causing dark/white keys on a Light Liquid Glass capsule).
+    private var resolvedDarkAppearance: Bool {
         switch settings.appearanceMode {
         case .dark: return true
         case .light: return false
@@ -340,22 +344,38 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             switch textDocumentProxy.keyboardAppearance {
             case .dark: return true
             case .light: return false
-            default: return nil
+            default:
+                let screen = view?.window?.windowScene?.screen ?? UIScreen.main
+                return screen.traitCollection.userInterfaceStyle == .dark
             }
         }
     }
 
     private var isResolvedLightUI: Bool {
-        if let forced = forcedDarkAppearance { return !forced }
-        return traitCollection.userInterfaceStyle != .dark
+        !resolvedDarkAppearance
     }
 
-    private func applyExtensionInterfaceStyleOverride() {
-        switch settings.appearanceMode {
-        case .system: overrideUserInterfaceStyle = .unspecified
-        case .light: overrideUserInterfaceStyle = .light
-        case .dark: overrideUserInterfaceStyle = .dark
+    private func applyExtensionInterfaceStyleOverride(isDark: Bool) {
+        let target: UIUserInterfaceStyle = isDark ? .dark : .light
+        if overrideUserInterfaceStyle != target {
+            overrideUserInterfaceStyle = target
         }
+    }
+
+    private func attachWindowTraitObserverIfNeeded() {
+        guard let window = view?.window, observedTraitWindow !== window else { return }
+        if let prev = observedTraitWindow, let reg = windowTraitRegistration {
+            prev.unregisterForTraitChanges(reg)
+        }
+        observedTraitWindow = window
+        windowTraitRegistration = window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: UIWindow, _) in
+            self?.syncSystemAppearanceIfNeeded(force: true)
+        }
+    }
+
+    @objc private func handleHostAppForegroundResume() {
+        syncSystemAppearanceIfNeeded(force: true)
+        schedulePostAppearAppearanceSyncs()
     }
 
     deinit {
@@ -373,10 +393,10 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         inputView?.allowsSelfSizing = true
 
         settings = store.loadSettings()
-        applyExtensionInterfaceStyleOverride()
-        let forced = forcedDarkAppearance
-        lastObservedForcedDark = forced
-        palette = Palette.make(for: settings.theme, forcedDark: forced)
+        let isDark = resolvedDarkAppearance
+        applyExtensionInterfaceStyleOverride(isDark: isDark)
+        lastObservedForcedDark = isDark
+        palette = Palette.make(for: settings.theme, forcedDark: isDark)
 
         buildHierarchy()
         updateDesiredHeight()
@@ -402,6 +422,18 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             self,
             selector: #selector(handlePasteboardChange),
             name: UIPasteboard.changedNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleHostAppForegroundResume),
+            name: NSNotification.Name.NSExtensionHostWillEnterForeground,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleHostAppForegroundResume),
+            name: NSNotification.Name.NSExtensionHostDidBecomeActive,
             object: nil
         )
         registerSettingsDarwinObserver()
@@ -439,10 +471,10 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         guard updated != settings else { return }
         let prevHeight = desiredTotalHeight()
         settings = updated
-        applyExtensionInterfaceStyleOverride()
-        let forced = forcedDarkAppearance
-        lastObservedForcedDark = forced
-        palette = Palette.make(for: settings.theme, forcedDark: forced)
+        let isDark = resolvedDarkAppearance
+        applyExtensionInterfaceStyleOverride(isDark: isDark)
+        lastObservedForcedDark = isDark
+        palette = Palette.make(for: settings.theme, forcedDark: isDark)
         prepareHaptics()
         let nextHeight = desiredTotalHeight()
         if abs(nextHeight - prevHeight) > 0.5 {
@@ -460,12 +492,12 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         super.viewWillAppear(animated)
         inputView?.allowsSelfSizing = true
         settings = store.loadSettings()
-        applyExtensionInterfaceStyleOverride()
         syncClipboardIfNeeded()
         predictor.reloadMemory()
-        let forced = forcedDarkAppearance
-        lastObservedForcedDark = forced
-        palette = Palette.make(for: settings.theme, forcedDark: forced)
+        let isDark = resolvedDarkAppearance
+        applyExtensionInterfaceStyleOverride(isDark: isDark)
+        lastObservedForcedDark = isDark
+        palette = Palette.make(for: settings.theme, forcedDark: isDark)
         lastObservedKeyboardType = nil
         userManuallyExitedNumberPad = false
         syncKeyboardTypeIfNeeded()
@@ -498,8 +530,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        attachWindowTraitObserverIfNeeded()
         // Re-sync appearance once the XPC remote window & host keyboardAppearance finish attaching
-        syncSystemAppearanceIfNeeded()
+        syncSystemAppearanceIfNeeded(force: true)
         schedulePostAppearAppearanceSyncs()
         // Force host XPC platter to commit full self-sizing height on cold first open
         let targetH = desiredTotalHeight()
@@ -586,13 +619,14 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     private func syncSystemAppearanceIfNeeded(force: Bool = false) {
-        let forced = forcedDarkAppearance
-        guard force || lastObservedForcedDark != forced else { return }
-        lastObservedForcedDark = forced
-        palette = Palette.make(for: settings.theme, forcedDark: forced)
+        let isDark = resolvedDarkAppearance
+        applyExtensionInterfaceStyleOverride(isDark: isDark)
+        guard force || lastObservedForcedDark != isDark else { return }
+        lastObservedForcedDark = isDark
+        palette = Palette.make(for: settings.theme, forcedDark: isDark)
         refreshAllKeysAndTheme()
         if isShowingClipboard {
-            clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: isResolvedLightUI)
+            clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: !isDark)
         }
     }
 
