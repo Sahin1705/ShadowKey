@@ -244,7 +244,7 @@ final class AppViewModel: ObservableObject {
     }
 }
 
-// MARK: - Root 5-Tab Navigation (Klavyem, Kabin, Panom, Kısayollar, Ayarlar)
+// MARK: - Root 5-Tab Navigation (Klavyem, Kabin, Panom, Rehber, Ayarlar)
 
 struct RootTabView: View {
     @StateObject private var vm = AppViewModel()
@@ -253,7 +253,6 @@ struct RootTabView: View {
 
     @State private var selectedTab = 0
     @State private var boothColorOverride: ColorScheme? = nil
-    @State private var showingFullGuide = false
     @State private var onboardingInitialStep: OnboardingStep?
 
     private var effectiveAppColorScheme: ColorScheme? {
@@ -285,8 +284,8 @@ struct RootTabView: View {
             TabView(selection: $selectedTab) {
                 HomeKeyboardTab(
                     vm: vm,
-                    onOpenGuide: { showingFullGuide = true },
-                    onOpenSetupDetails: { onboardingInitialStep = .setup },
+                    onOpenGuide: { selectedTab = 3 },
+                    onOpenSetupDetails: { selectedTab = 3 },
                     onOpenBooth: { selectedTab = 1 }
                 )
                 .tabItem {
@@ -297,34 +296,36 @@ struct RootTabView: View {
                 KeyboardBoothTab(
                     vm: vm,
                     previewColorScheme: $boothColorOverride,
-                    onOpenGuide: { showingFullGuide = true }
-                )
-                    .tabItem {
-                        Label("Kabin", systemImage: "slider.horizontal.below.rectangle")
-                    }
-                    .tag(1)
-
-                ClipboardManagerTab(vm: vm, onOpenGuide: { showingFullGuide = true })
-                    .tabItem {
-                        Label("Panom", systemImage: "doc.on.clipboard.fill")
-                    }
-                    .tag(2)
-
-                ShortcutsManagerTab(vm: vm, onOpenGuide: { showingFullGuide = true })
-                    .tabItem {
-                        Label("Kısayollar", systemImage: "text.badge.plus")
-                    }
-                    .tag(3)
-
-                TypingPreferencesTab(
-                    vm: vm,
-                    onOpenGuide: { showingFullGuide = true },
-                    onOpenSetupDetails: { onboardingInitialStep = .setup }
+                    onOpenGuide: { selectedTab = 3 }
                 )
                 .tabItem {
-                    Label("Ayarlar", systemImage: "gearshape.fill")
+                    Label("Kabin", systemImage: "slider.horizontal.below.rectangle")
                 }
-                .tag(4)
+                .tag(1)
+
+                ClipboardAndShortcutsTab(
+                    vm: vm,
+                    onOpenGuide: { selectedTab = 3 }
+                )
+                .tabItem {
+                    Label("Panom", systemImage: "doc.on.clipboard.fill")
+                }
+                .tag(2)
+
+                GuideHubTab(
+                    vm: vm,
+                    onOpenWelcome: { onboardingInitialStep = .welcome }
+                )
+                .tabItem {
+                    Label("Rehber", systemImage: "book.pages.fill")
+                }
+                .tag(3)
+
+                TypingPreferencesTab(vm: vm)
+                    .tabItem {
+                        Label("Ayarlar", systemImage: "gearshape.fill")
+                    }
+                    .tag(4)
             }
 
             if let toast = vm.toastMessage {
@@ -367,23 +368,6 @@ struct RootTabView: View {
             if phase == .active {
                 vm.refresh()
             }
-        }
-        .sheet(isPresented: $showingFullGuide) {
-            FullFeaturesGuideSheet(
-                vm: vm,
-                onOpenWelcome: {
-                    showingFullGuide = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        onboardingInitialStep = .welcome
-                    }
-                },
-                onOpenSetup: {
-                    showingFullGuide = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        onboardingInitialStep = .setup
-                    }
-                }
-            )
         }
         .fullScreenCover(item: $onboardingInitialStep) { startStep in
             WelcomeOnboardingView(vm: vm, initialStep: startStep) {
@@ -1073,11 +1057,51 @@ struct KeyboardBoothTab: View {
     }
 }
 
-// MARK: - Tab 2: Panom (IBAN, Sabit Metinler ve Kopyalananlar)
+// MARK: - Tab 2: Panom & Kısayollar (Birleşik Sekme)
 
-struct ClipboardManagerTab: View {
+private enum ClipboardHubSection: String, CaseIterable, Identifiable {
+    case clipboard = "Panom"
+    case shortcuts = "Kısayollar"
+    var id: String { rawValue }
+}
+
+struct ClipboardAndShortcutsTab: View {
     @ObservedObject var vm: AppViewModel
     let onOpenGuide: () -> Void
+    @State private var activeSection: ClipboardHubSection = .clipboard
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("Bölüm", selection: $activeSection) {
+                    Text("Panom (\(vm.clips.count))").tag(ClipboardHubSection.clipboard)
+                    Text("Kısayollar (\(vm.shortcuts.count))").tag(ClipboardHubSection.shortcuts)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+                .background(Color(.systemGroupedBackground))
+
+                if activeSection == .clipboard {
+                    ClipboardManagerContent(vm: vm)
+                } else {
+                    ShortcutsManagerContent(vm: vm)
+                }
+            }
+            .navigationTitle(activeSection == .clipboard ? "Panom" : "Kısayollar")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HelpToolbarButton(action: onOpenGuide)
+                }
+            }
+        }
+    }
+}
+
+private struct ClipboardManagerContent: View {
+    @ObservedObject var vm: AppViewModel
     @State private var filterPinnedOnly = false
     @State private var editorItem: SnippetDraft?
     @State private var clipPendingDelete: ClipItem?
@@ -1096,8 +1120,7 @@ struct ClipboardManagerTab: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 Section {
                     Button {
                         editorItem = SnippetDraft()
@@ -1208,13 +1231,6 @@ struct ClipboardManagerTab: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Panom")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HelpToolbarButton(action: onOpenGuide)
-                }
-            }
             .sheet(item: $editorItem) { draft in
                 SnippetEditorSheet(draft: draft) { title, bodyText in
                     vm.saveSnippet(id: draft.existingID, title: title, text: bodyText)
@@ -1252,15 +1268,11 @@ struct ClipboardManagerTab: View {
             } message: {
                 Text("Sabitlediğiniz IBAN ve adresler güvende kalır, yalnızca geçici kopyalar silinir.")
             }
-        }
     }
 }
 
-// MARK: - Tab 3: Kısayollar (Pratik Hızlı Yazım Şablonları)
-
-struct ShortcutsManagerTab: View {
+private struct ShortcutsManagerContent: View {
     @ObservedObject var vm: AppViewModel
-    let onOpenGuide: () -> Void
     @State private var editorDraft: ShortcutDraft?
 
     private struct StarterTemplate: Identifiable {
@@ -1286,8 +1298,7 @@ struct ShortcutsManagerTab: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
@@ -1428,19 +1439,11 @@ struct ShortcutsManagerTab: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Kısayollar")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HelpToolbarButton(action: onOpenGuide)
-                }
-            }
             .sheet(item: $editorDraft) { draft in
                 ShortcutEditorSheet(draft: draft) { trigger, expansion in
                     vm.saveShortcut(id: draft.existingID, trigger: trigger, expansion: expansion)
                 }
             }
-        }
     }
 }
 
@@ -1448,8 +1451,6 @@ struct ShortcutsManagerTab: View {
 
 struct TypingPreferencesTab: View {
     @ObservedObject var vm: AppViewModel
-    let onOpenGuide: () -> Void
-    let onOpenSetupDetails: () -> Void
     @State private var confirmingResetWords = false
     @State private var showingChangelog = false
     @State private var exportDocument: NumBoardBackupDocument?
@@ -1654,34 +1655,6 @@ struct TypingPreferencesTab: View {
                         }
                     }
 
-                    Button {
-                        onOpenSetupDetails()
-                    } label: {
-                        HStack(spacing: 13) {
-                            AppleIconBadge(symbol: "checklist", color: .blue)
-                            Text("Kurulum ve İzin Detayları")
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-
-                    Button {
-                        vm.openSystemSettings()
-                    } label: {
-                        HStack(spacing: 13) {
-                            AppleIconBadge(symbol: "gear", color: .gray)
-                            Text("iPhone Klavye İzinlerini Aç")
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Image(systemName: "arrow.up.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-
                     if let privacyURL = URL(string: "https://github.com/Sahin1705/ShadowKey/blob/main/PRIVACY_POLICY.md") {
                         Link(destination: privacyURL) {
                             HStack(spacing: 13) {
@@ -1811,11 +1784,6 @@ struct TypingPreferencesTab: View {
             .listStyle(.insetGrouped)
             .navigationTitle("Ayarlar")
             .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HelpToolbarButton(action: onOpenGuide)
-                }
-            }
             .sheet(isPresented: $showingChangelog) {
                 ChangelogSheet(currentVersionText: appVersionText)
             }
@@ -2247,30 +2215,33 @@ private struct WelcomeOnboardingView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section("Adım Adım Kurulum Detayları") {
+                Section("Adım Adım Detaylı Kurulum") {
                     SetupDetailCardRow(
                         stepNumber: "1",
                         symbol: "keyboard.badge.ellipsis",
                         color: .blue,
-                        title: "NumBoard Klavyesini Açın",
-                        instruction: "Aşağıdaki \"iPhone Ayarlarını Aç\" butonuna dokunun → Klavyeler menüsüne girin → \"NumBoard\" anahtarını açık konuma getirin."
+                        title: "NumBoard Klavyesini Etkinleştirin",
+                        instruction: "Aşağıdaki \"iPhone Ayarlarını Aç\" butonuna dokunun → Klavyeler menüsüne girin → \"NumBoard\" anahtarını açık konuma getirin. (Alternatif yol: Ayarlar → Genel → Klavye → Klavyeler → Yeni Klavye Ekle → NumBoard)"
                     )
 
                     SetupDetailCardRow(
                         stepNumber: "2",
                         symbol: "hand.tap.fill",
                         color: .green,
-                        title: "Tam Erişime İzin Verin",
-                        instruction: "Aynı ekranda \"Tam Erişim'e İzin Ver\" anahtarını açıp onaylayın. Bu izin tuş titreşimi, tık sesi ve kopyaladığınız metinlerin panoda görünmesi için gereklidir."
+                        title: "Tam Erişim'e İzin Verin",
+                        instruction: "Aynı ekranda \"Tam Erişim'e İzin Ver\" anahtarını açıp onaylayın. iOS, Tam Erişim kapalıyken klavyenin ana uygulamayla iletişimini engeller; tuş titreşimi, sabit tuş sesi, seçtiğiniz tema/boyut, kısayollar ve pano geçmişi bu izinle çalışır."
                     )
 
                     SetupDetailCardRow(
                         stepNumber: "3",
                         symbol: "doc.on.clipboard.fill",
                         color: .orange,
-                        title: "Yapıştırma Uyarısını Kapatın",
-                        instruction: "Bir geri gelip NumBoard ayar sayfasındaki \"Diğer Uygulamalardan Yapıştırma\" seçeneğini \"İzin Ver\" olarak işaretleyin. Böylece her kopyalamada izin penceresi çıkmaz."
+                        title: "\"Diğer Uygulamalardan Yapıştırma\"yı İzin Ver Yapın",
+                        instruction: "Bir geri gelip NumBoard ayar sayfasında \"Diğer Uygulamalardan Yapıştırma\" seçeneğine dokunun ve \"Sor\" yerine \"İzin Ver\" olarak değiştirin."
                     )
+
+                    PastePermissionExplanationCard()
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
 
                     SetupDetailCardRow(
                         stepNumber: "4",
@@ -2408,7 +2379,79 @@ private struct SetupDetailCardRow: View {
     }
 }
 
-// MARK: - Complete "?" Feature & Usage Guide Sheet
+// MARK: - Tab 3: Rehber (Detaylı Kurulum, İzinler ve Tüm Özellikler)
+
+private struct PastePermissionExplanationCard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.shield.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.orange)
+                Text("Yapıştırma İzni Neden \"İzin Ver\" Olmalı?")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.primary)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                bulletRow(
+                    icon: "bell.slash.fill",
+                    color: .orange,
+                    title: "Sürekli Çıkan Apple Uyarısını Kapatır",
+                    text: "iOS bu ayarı varsayılan olarak \"Sor\" modunda tutar. \"İzin Ver\" yapılmazsa WhatsApp, Safari veya bankadan bir metin kopyalayıp klavyeyi her açtığınızda iOS ekranın ortasında onay penceresi çıkarır ve yazma hızınızı böler."
+                )
+                bulletRow(
+                    icon: "key.fill",
+                    color: .blue,
+                    title: "SMS Kodu, IBAN Cımbızı ve Akıllı Pano İçin Gerekli",
+                    text: "Üst çubukta tek dokunuşlu 6 haneli doğrulama kodunun (🔑 Kod), Boşluksuz IBAN butonunun, seçili metin Yapıştır tuşunun ve {pano} kısayollarının anında görünmesi için klavyenin panoyu kesintisiz okuyabilmesi gerekir."
+                )
+                bulletRow(
+                    icon: "lock.fill",
+                    color: .green,
+                    title: "%100 Cihaz İçi — Dışarı Veri Çıkmaz",
+                    text: "NumBoard internet izni içermez. Panodan okunan hiçbir metin sunucuya gönderilmez; yalnızca kendi iPhone'unuzdaki güvenli alanda tutulur ve istediğiniz an tek dokunuşla silinir."
+                )
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text("Yol: Ayarlar → Uygulamalar → NumBoard → Diğer Uygulamalardan Yapıştırma → İzin Ver")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 2)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.24), lineWidth: 1)
+        )
+    }
+
+    private func bulletRow(icon: String, color: Color, title: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: icon)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(color)
+                .frame(width: 16, alignment: .center)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(text)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
 
 private struct GuideEntry: Identifiable {
     let id = UUID()
@@ -2419,13 +2462,12 @@ private struct GuideEntry: Identifiable {
     let detail: String
 }
 
-private struct FullFeaturesGuideSheet: View {
+struct GuideHubTab: View {
     @ObservedObject var vm: AppViewModel
     let onOpenWelcome: () -> Void
-    let onOpenSetup: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var searchQuery = ""
+    @AppStorage("shadowkey.dismissedSetupLoopTip.v1") private var dismissedSetupLoopTip = false
 
     private static let categories = [
         "Pratik Parmak Hareketleri",
@@ -2647,34 +2689,109 @@ private struct FullFeaturesGuideSheet: View {
             List {
                 if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Section {
-                        Button(action: onOpenSetup) {
+                        HStack(spacing: 14) {
+                            AppleIconBadge(
+                                symbol: vm.isKeyboardEnabled ? "checkmark.seal.fill" : "exclamationmark.triangle.fill",
+                                color: vm.isKeyboardEnabled ? .green : .orange
+                            )
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(vm.isKeyboardEnabled ? "NumBoard Klavyesi Etkin" : "Kurulum Henüz Tamamlanmadı")
+                                    .font(.headline)
+                                Text(vm.isKeyboardEnabled
+                                     ? "Tam Erişim ve Yapıştırma iznini aşağıdan doğrulayabilirsiniz."
+                                     : "iPhone Ayarları'ndan aşağıdaki 4 adımı sırayla tamamlayın.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 3)
+
+                        Button {
+                            vm.openSystemSettings()
+                        } label: {
                             HStack(spacing: 13) {
-                                AppleIconBadge(symbol: "checklist", color: .blue)
+                                AppleIconBadge(symbol: "gear", color: .blue)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Adım Adım Kurulum ve İzin Menüsü")
+                                    Text("iPhone Klavye İzinlerini Aç")
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    Text("Tam Erişim ve yapıştırma izni ayarlarını görüntüleyin")
+                                        .foregroundStyle(Color.accentColor)
+                                    Text("Ayarlar → Uygulamalar → NumBoard ekranına doğrudan gider")
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right")
+                                Image(systemName: "arrow.up.right")
                                     .font(.footnote.weight(.semibold))
                                     .foregroundStyle(.tertiary)
                             }
-                            .padding(.vertical, 3)
+                            .padding(.vertical, 2)
                         }
                         .buttonStyle(.plain)
+                    } header: {
+                        Text("Kurulum Durumu")
+                    }
 
+                    Section {
+                        SetupDetailCardRow(
+                            stepNumber: "1",
+                            symbol: "keyboard.badge.ellipsis",
+                            color: .blue,
+                            title: "NumBoard Klavyesini Etkinleştirin",
+                            instruction: "Yukarıdaki \"iPhone Klavye İzinlerini Aç\" butonuna dokunun → Klavyeler menüsüne girin → \"NumBoard\" anahtarını açık konuma getirin. (Alternatif: Ayarlar → Genel → Klavye → Klavyeler → Yeni Klavye Ekle → NumBoard)"
+                        )
+
+                        SetupDetailCardRow(
+                            stepNumber: "2",
+                            symbol: "hand.tap.fill",
+                            color: .green,
+                            title: "Tam Erişim'e İzin Verin",
+                            instruction: "Aynı ekranda \"Tam Erişim'e İzin Ver\" anahtarını açıp onaylayın. iOS, Tam Erişim kapalıyken klavyenin ana uygulamayla iletişimini keser; tuş titreşimi, sabit seviyeli tuş sesi, Kabin'de seçtiğiniz tema/boyut, kısayollar ve pano geçmişi bu izin olmadan çalışmaz."
+                        )
+
+                        SetupDetailCardRow(
+                            stepNumber: "3",
+                            symbol: "doc.on.clipboard.fill",
+                            color: .orange,
+                            title: "\"Diğer Uygulamalardan Yapıştırma\"yı İzin Ver Yapın",
+                            instruction: "Bir geri gelip NumBoard ayar sayfasında \"Diğer Uygulamalardan Yapıştırma\" seçeneğine dokunun ve \"Sor\" yerine \"İzin Ver\" olarak seçin."
+                        )
+
+                        PastePermissionExplanationCard()
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
+
+                        SetupDetailCardRow(
+                            stepNumber: "4",
+                            symbol: "slider.horizontal.3",
+                            color: .purple,
+                            title: "Yerleşik iOS Klavyesini Kaldırın (Önerilen)",
+                            instruction: "Ayarlar → Genel → Klavye → Klavyeler → sağ üstten \"Düzenle\"ye dokunun ve iOS'un yerleşik Türkçe/İngilizce klavyesini silip yalnızca NumBoard ve Emoji bırakın. Böylece küre tuşuna basınca klavyeler birbirine karışmaz."
+                        )
+                    } header: {
+                        Text("Adım Adım Detaylı Kurulum")
+                    }
+
+                    if !vm.isKeyboardEnabled || !dismissedSetupLoopTip {
+                        Section {
+                            BuiltInKeyboardInfoBox(
+                                actionTitle: vm.isKeyboardEnabled ? "Tamam, Yalnızca İkisi Ekli (Gizle)" : nil,
+                                onAction: vm.isKeyboardEnabled ? { dismissedSetupLoopTip = true } : nil
+                            )
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                        } header: {
+                            Text("Klavye Geçiş İpucu")
+                        }
+                    }
+
+                    Section {
                         Button(action: onOpenWelcome) {
                             HStack(spacing: 13) {
                                 AppleIconBadge(symbol: "sparkles", color: .indigo)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Hoş Geldiniz Ekranını Tekrar Göster")
+                                    Text("Hoş Geldiniz Tanıtımını Tekrar Göster")
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
-                                    Text("Uygulama açılış tanıtımını baştan inceleyin")
+                                    Text("Uygulama açılış turunu ve kurulum sihirbazını baştan açar")
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
                                 }
@@ -2687,13 +2804,7 @@ private struct FullFeaturesGuideSheet: View {
                         }
                         .buttonStyle(.plain)
                     } header: {
-                        Text("Kurulum ve Tanıtım")
-                    }
-
-                    Section {
-                        BuiltInKeyboardInfoBox(actionTitle: nil, onAction: nil)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
+                        Text("Tanıtım Turu")
                     }
                 }
 
@@ -2711,15 +2822,9 @@ private struct FullFeaturesGuideSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .searchable(text: $searchQuery, prompt: "Özellik veya hareket ara…")
-            .navigationTitle("Özellikler ve Rehber")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Kapat") { dismiss() }
-                        .fontWeight(.semibold)
-                }
-            }
+            .searchable(text: $searchQuery, prompt: "Özellik, izin veya hareket ara…")
+            .navigationTitle("Rehber")
+            .navigationBarTitleDisplayMode(.large)
         }
     }
 }
