@@ -169,31 +169,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private lazy var predictor = TurkishPredictor(store: store)
     private let swipeDecoder = TurkishSwipeDecoder()
     private var settings = ShadowKeySettings()
-    private static let cachedSystemDarkKey = "numboard.lastVerifiedSystemDark"
-    private static var lastVerifiedExplicitDark: Bool? = {
-        let ud = UserDefaults(suiteName: ShadowKeyStore.appGroupID) ?? .standard
-        guard ud.object(forKey: cachedSystemDarkKey) != nil else { return nil }
-        return ud.bool(forKey: cachedSystemDarkKey)
-    }()
-
-    private static func recordVerifiedExplicitDark(_ isDark: Bool) {
-        guard lastVerifiedExplicitDark != isDark else { return }
-        lastVerifiedExplicitDark = isDark
-        let ud = UserDefaults(suiteName: ShadowKeyStore.appGroupID) ?? .standard
-        ud.set(isDark, forKey: cachedSystemDarkKey)
-    }
-
-    // Process-wide foreground appearance lock (survives KeyboardViewController recreation & documentIdentifier churn)
-    private static var committedForegroundIsDark: Bool?
-    private static var postBackgroundLockedIsDark: Bool?
-    private static var isHostResignedOrBackgrounded = false
-    private static var didDetachOrBackgroundDuringResign = false
-    private static var foregroundCommitWorkItem: DispatchWorkItem?
-    private static var foregroundDismissUnlockWorkItem: DispatchWorkItem?
-
-    private var palette = Palette.make(for: .iosAuto, forcedDark: false)
-    private var lastObservedForcedDark: Bool?
-    private var appearanceSyncWorkItems: [DispatchWorkItem] = []
+    private var palette = Palette.make(for: .iosAuto, forcedDark: nil)
+    private var lastObservedForcedDark: Bool??
     private weak var observedTraitWindow: UIWindow?
     private var windowTraitRegistration: UITraitChangeRegistration?
 
@@ -353,65 +330,24 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private let sym3Row2 = ShadowKeyText.extraSymbols3Row2
     private let sym3Row3 = ShadowKeyText.extraSymbols3Row3
 
-    /// Resolves whether the keyboard should render in Dark Mode.
-    /// Proven via live iOS 27 `InputUI` XPC telemetry:
-    /// 1. `UIScreen.main.traitCollection` & `windowScene.screen.traitCollection` stay permanently frozen
-    ///    at whatever style the keyboard XPC daemon originally spawned in — NEVER read them.
-    /// 2. `viewWillAppear` / `viewDidAppear` are NOT called by `InputUI` on iOS 27; window attachment
-    ///    must be tracked via `canvasView.didMoveToWindow()`.
-    /// 3. On `DidEnterBackground`, SpringBoard's Dark Mode App Switcher snapshotter poisons the surviving
-    ///    remote window's `traitCollection` to `.dark`, and ~54ms after `WillEnterForeground` `InputUI`
-    ///    resets `textDocumentProxy.keyboardAppearance` from `.light` to `.default`. Locking the pre-resign
-    ///    theme across `DidEnterBackground` until the text session ends or `documentIdentifier` changes
-    ///    keeps background -> foreground resume 100% immune to snapshot poisoning.
-    private func scheduleCommittedForegroundTheme(isDark: Bool, explicitFromProxy: Bool) {
-        Self.foregroundCommitWorkItem?.cancel()
-        Self.foregroundCommitWorkItem = nil
-        guard !Self.isHostResignedOrBackgrounded, Self.postBackgroundLockedIsDark == nil else { return }
-        let item = DispatchWorkItem {
-            guard !Self.isHostResignedOrBackgrounded, Self.postBackgroundLockedIsDark == nil else { return }
-            Self.committedForegroundIsDark = isDark
-            if explicitFromProxy {
-                Self.recordVerifiedExplicitDark(isDark)
-            }
-        }
-        Self.foregroundCommitWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
-    }
-
-    private var resolvedDarkAppearance: Bool {
+    /// Returns `.some(true/false)` ONLY when the user explicitly pinned Dark or Light theme in NumBoard settings.
+    /// In `.system` (Automatic) mode, returns `nil` so every keycap, label, icon, divider, and border uses
+    /// live UIKit Dynamic `UIColor { traits in ... }` resolved directly from `view.traitCollection.userInterfaceStyle`.
+    /// IMPORTANT: Do NOT read `textDocumentProxy.keyboardAppearance` here — on iOS 27, SpringBoard's Dark Mode
+    /// App Switcher snapshotter leaves `textDocumentProxy.keyboardAppearance` stuck at `.dark` after backgrounding
+    /// even while `InputUI`'s outer Liquid Glass capsule and `view.traitCollection.userInterfaceStyle` are `.light`!
+    private var forcedDarkAppearance: Bool? {
         switch settings.appearanceMode {
         case .dark: return true
         case .light: return false
-        case .system:
-            if let locked = Self.postBackgroundLockedIsDark {
-                return locked
-            }
-            switch textDocumentProxy.keyboardAppearance {
-            case .dark:
-                scheduleCommittedForegroundTheme(isDark: true, explicitFromProxy: true)
-                return true
-            case .light:
-                scheduleCommittedForegroundTheme(isDark: false, explicitFromProxy: true)
-                return false
-            default:
-                if let lastExplicit = Self.lastVerifiedExplicitDark {
-                    scheduleCommittedForegroundTheme(isDark: lastExplicit, explicitFromProxy: false)
-                    return lastExplicit
-                }
-                if let winStyle = viewIfLoaded?.window?.traitCollection.userInterfaceStyle,
-                   winStyle != .unspecified {
-                    let winDark = (winStyle == .dark)
-                    scheduleCommittedForegroundTheme(isDark: winDark, explicitFromProxy: false)
-                    return winDark
-                }
-                return traitCollection.userInterfaceStyle == .dark
-            }
+        case .system: return nil
         }
     }
 
     private var isResolvedLightUI: Bool {
-        !resolvedDarkAppearance
+        if let forced = forcedDarkAppearance { return !forced }
+        let traits = viewIfLoaded?.window?.traitCollection ?? viewIfLoaded?.traitCollection ?? traitCollection
+        return traits.userInterfaceStyle != .dark
     }
 
     private func applyExtensionInterfaceStyleOverride() {
@@ -426,12 +362,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
     }
 
-    private var canTrustSystemTraitUpdate: Bool {
-        if Self.isHostResignedOrBackgrounded { return false }
-        if Self.postBackgroundLockedIsDark != nil { return false }
-        return true
-    }
-
     private func attachWindowTraitObserverIfNeeded() {
         guard let window = viewIfLoaded?.window, observedTraitWindow !== window else { return }
         if let prev = observedTraitWindow, let reg = windowTraitRegistration {
@@ -439,100 +369,14 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         observedTraitWindow = window
         windowTraitRegistration = window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: UIWindow, _) in
-            guard let self, self.canTrustSystemTraitUpdate else { return }
-            self.syncSystemAppearanceIfNeeded(force: true)
+            self?.syncSystemAppearanceIfNeeded(force: true)
         }
     }
 
     private func handleCanvasWindowAttachmentChanged(_ window: UIWindow?) {
-        if window != nil {
-            Self.foregroundDismissUnlockWorkItem?.cancel()
-            Self.foregroundDismissUnlockWorkItem = nil
-            attachWindowTraitObserverIfNeeded()
-            syncSystemAppearanceIfNeeded()
-            schedulePostAppearAppearanceSyncs()
-        } else {
-            Self.foregroundCommitWorkItem?.cancel()
-            Self.foregroundCommitWorkItem = nil
-            cancelPendingAppearanceSyncs()
-            if Self.isHostResignedOrBackgrounded {
-                Self.didDetachOrBackgroundDuringResign = true
-            } else {
-                // Delay unlock by 0.35s: only release the background lock if the host app remained
-                // active in the foreground (i.e. the user dismissed the keyboard rather than swiping Home).
-                Self.foregroundDismissUnlockWorkItem?.cancel()
-                let unlockItem = DispatchWorkItem { [weak self] in
-                    guard !Self.isHostResignedOrBackgrounded else { return }
-                    if self?.viewIfLoaded?.window == nil {
-                        Self.postBackgroundLockedIsDark = nil
-                    }
-                }
-                Self.foregroundDismissUnlockWorkItem = unlockItem
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: unlockItem)
-            }
-        }
-    }
-
-    @objc private func handleHostAppWillResignActive(_ note: Notification) {
-        Self.foregroundCommitWorkItem?.cancel()
-        Self.foregroundCommitWorkItem = nil
-        Self.foregroundDismissUnlockWorkItem?.cancel()
-        Self.foregroundDismissUnlockWorkItem = nil
-        if !Self.isHostResignedOrBackgrounded {
-            Self.didDetachOrBackgroundDuringResign = (viewIfLoaded?.window == nil)
-            if Self.postBackgroundLockedIsDark == nil {
-                Self.postBackgroundLockedIsDark = Self.committedForegroundIsDark
-                    ?? Self.lastVerifiedExplicitDark
-                    ?? lastObservedForcedDark
-                    ?? false
-            }
-        }
-        Self.isHostResignedOrBackgrounded = true
-        cancelPendingAppearanceSyncs()
-        if settings.appearanceMode == .system,
-           let clean = Self.postBackgroundLockedIsDark,
-           lastObservedForcedDark != clean {
-            lastObservedForcedDark = clean
-            palette = Palette.make(for: settings.theme, forcedDark: clean)
-            refreshAllKeysAndTheme()
-        }
-    }
-
-    @objc private func handleHostAppDidEnterBackground(_ note: Notification) {
-        Self.foregroundCommitWorkItem?.cancel()
-        Self.foregroundCommitWorkItem = nil
-        Self.foregroundDismissUnlockWorkItem?.cancel()
-        Self.foregroundDismissUnlockWorkItem = nil
-        Self.isHostResignedOrBackgrounded = true
-        Self.didDetachOrBackgroundDuringResign = true
-        if Self.postBackgroundLockedIsDark == nil {
-            Self.postBackgroundLockedIsDark = Self.committedForegroundIsDark
-                ?? Self.lastVerifiedExplicitDark
-                ?? lastObservedForcedDark
-                ?? false
-        }
-        cancelPendingAppearanceSyncs()
-    }
-
-    @objc private func handleHostAppWillEnterForeground(_ note: Notification) {
-        Self.foregroundDismissUnlockWorkItem?.cancel()
-        Self.foregroundDismissUnlockWorkItem = nil
-        Self.isHostResignedOrBackgrounded = true
-        Self.didDetachOrBackgroundDuringResign = true
-        cancelPendingAppearanceSyncs()
-    }
-
-    @objc private func handleHostAppDidBecomeActive(_ note: Notification) {
-        Self.isHostResignedOrBackgrounded = false
-        if !Self.didDetachOrBackgroundDuringResign {
-            // Overlay-only pause (e.g. Control Center appearance toggle while keyboard stayed attached)
-            Self.postBackgroundLockedIsDark = nil
-        }
-        Self.didDetachOrBackgroundDuringResign = false
+        guard window != nil else { return }
+        attachWindowTraitObserverIfNeeded()
         syncSystemAppearanceIfNeeded(force: true)
-        if Self.postBackgroundLockedIsDark == nil {
-            schedulePostAppearAppearanceSyncs()
-        }
     }
 
     deinit {
@@ -540,7 +384,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         stopLongPressTimer()
         stopSpaceTrackpadTimer()
         stopClipboardWatchTimer()
-        cancelPendingAppearanceSyncs()
         unregisterSettingsDarwinObserver()
         NotificationCenter.default.removeObserver(self)
     }
@@ -550,10 +393,10 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         inputView?.allowsSelfSizing = true
 
         settings = store.loadSettings()
-        let isDark = resolvedDarkAppearance
         applyExtensionInterfaceStyleOverride()
-        lastObservedForcedDark = isDark
-        palette = Palette.make(for: settings.theme, forcedDark: isDark)
+        let forced = forcedDarkAppearance
+        lastObservedForcedDark = forced
+        palette = Palette.make(for: settings.theme, forcedDark: forced)
 
         buildHierarchy()
         updateDesiredHeight()
@@ -569,12 +412,10 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
 
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
-            guard self.canTrustSystemTraitUpdate else { return }
             self.syncSystemAppearanceIfNeeded(force: true)
         }
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: UIView, _) in
-            guard let self, self.canTrustSystemTraitUpdate else { return }
-            self.syncSystemAppearanceIfNeeded(force: true)
+            self?.syncSystemAppearanceIfNeeded(force: true)
         }
 
         NotificationCenter.default.addObserver(
@@ -583,54 +424,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             name: UIPasteboard.changedNotification,
             object: nil
         )
-        for resignName in [
-            NSNotification.Name.NSExtensionHostWillResignActive,
-            UIScene.willDeactivateNotification,
-            Notification.Name("UIApplicationWillResignActiveNotification")
-        ] {
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(handleHostAppWillResignActive(_:)),
-                name: resignName,
-                object: nil
-            )
-        }
-        for bgName in [
-            NSNotification.Name.NSExtensionHostDidEnterBackground,
-            UIScene.didEnterBackgroundNotification,
-            Notification.Name("UIApplicationDidEnterBackgroundNotification")
-        ] {
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(handleHostAppDidEnterBackground(_:)),
-                name: bgName,
-                object: nil
-            )
-        }
-        for willFGName in [
-            NSNotification.Name.NSExtensionHostWillEnterForeground,
-            UIScene.willEnterForegroundNotification,
-            Notification.Name("UIApplicationWillEnterForegroundNotification")
-        ] {
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(handleHostAppWillEnterForeground(_:)),
-                name: willFGName,
-                object: nil
-            )
-        }
-        for activeName in [
-            NSNotification.Name.NSExtensionHostDidBecomeActive,
-            UIScene.didActivateNotification,
-            Notification.Name("UIApplicationDidBecomeActiveNotification")
-        ] {
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(handleHostAppDidBecomeActive(_:)),
-                name: activeName,
-                object: nil
-            )
-        }
         registerSettingsDarwinObserver()
     }
 
@@ -665,14 +458,11 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         let updated = store.loadSettings()
         guard updated != settings else { return }
         let prevHeight = desiredTotalHeight()
-        if updated.appearanceMode != settings.appearanceMode {
-            Self.postBackgroundLockedIsDark = nil
-        }
         settings = updated
-        let isDark = resolvedDarkAppearance
         applyExtensionInterfaceStyleOverride()
-        lastObservedForcedDark = isDark
-        palette = Palette.make(for: settings.theme, forcedDark: isDark)
+        let forced = forcedDarkAppearance
+        lastObservedForcedDark = forced
+        palette = Palette.make(for: settings.theme, forcedDark: forced)
         prepareHaptics()
         let nextHeight = desiredTotalHeight()
         if abs(nextHeight - prevHeight) > 0.5 {
@@ -688,15 +478,14 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     public override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        Self.isHostResignedOrBackgrounded = false
         inputView?.allowsSelfSizing = true
         settings = store.loadSettings()
         syncClipboardIfNeeded()
         predictor.reloadMemory()
-        let isDark = resolvedDarkAppearance
         applyExtensionInterfaceStyleOverride()
-        lastObservedForcedDark = isDark
-        palette = Palette.make(for: settings.theme, forcedDark: isDark)
+        let forced = forcedDarkAppearance
+        lastObservedForcedDark = forced
+        palette = Palette.make(for: settings.theme, forcedDark: forced)
         lastObservedKeyboardType = nil
         userManuallyExitedNumberPad = false
         syncKeyboardTypeIfNeeded()
@@ -706,34 +495,10 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         prepareHaptics()
     }
 
-    private func cancelPendingAppearanceSyncs() {
-        appearanceSyncWorkItems.forEach { $0.cancel() }
-        appearanceSyncWorkItems.removeAll(keepingCapacity: true)
-    }
-
-    private func schedulePostAppearAppearanceSyncs() {
-        cancelPendingAppearanceSyncs()
-        // Host apps like Gemini/Chrome/WebKit can deliver `keyboardAppearance` or remote window traits 40-320ms after XPC window attach
-        for delay in [0.0, 0.04, 0.14, 0.32] {
-            let item = DispatchWorkItem { [weak self] in
-                guard let self, !Self.isHostResignedOrBackgrounded else { return }
-                self.syncSystemAppearanceIfNeeded()
-            }
-            appearanceSyncWorkItems.append(item)
-            if delay == 0.0 {
-                DispatchQueue.main.async(execute: item)
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
-            }
-        }
-    }
-
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         attachWindowTraitObserverIfNeeded()
-        // Re-sync appearance once the XPC remote window & host keyboardAppearance finish attaching
         syncSystemAppearanceIfNeeded(force: true)
-        schedulePostAppearAppearanceSyncs()
         // Force host XPC platter to commit full self-sizing height on cold first open
         let targetH = desiredTotalHeight()
         preferredContentSize = CGSize(width: 0, height: targetH)
@@ -759,7 +524,6 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         stopLongPressTimer()
         stopSpaceTrackpadTimer()
         stopClipboardWatchTimer()
-        cancelPendingAppearanceSyncs()
         swipeTrailView.clearImmediately()
         keyCallout.hide()
         StableKeySoundEngine.shared.deactivateSession()
@@ -819,17 +583,15 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     private func syncSystemAppearanceIfNeeded(force: Bool = false) {
-        if Self.isHostResignedOrBackgrounded && settings.appearanceMode == .system {
-            return
-        }
-        let isDark = resolvedDarkAppearance
         applyExtensionInterfaceStyleOverride()
-        guard force || lastObservedForcedDark != isDark else { return }
-        lastObservedForcedDark = isDark
-        palette = Palette.make(for: settings.theme, forcedDark: isDark)
-        refreshAllKeysAndTheme()
+        let forced = forcedDarkAppearance
+        if force || lastObservedForcedDark != forced {
+            lastObservedForcedDark = forced
+            palette = Palette.make(for: settings.theme, forcedDark: forced)
+            refreshAllKeysAndTheme()
+        }
         if isShowingClipboard {
-            clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: !isDark)
+            clipboardPanel.reload(hasFullAccess: hasFullAccess, background: palette.drawerBackground, isLight: isResolvedLightUI)
         }
     }
 
@@ -4073,6 +3835,13 @@ private final class KeyControl: UIControl {
         }
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            resolveDynamicLayerTraits()
+        }
+    }
+
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
@@ -4313,7 +4082,7 @@ private final class SwipeTrailView: UIView {
             let progress = CGFloat(i) / CGFloat(total - 1)
             let width = 1.2 + 5.2 * progress
             let segAlpha = 0.08 + 0.78 * (progress * progress)
-            ctx.setStrokeColor(strokeColor.withAlphaComponent(segAlpha).cgColor)
+            ctx.setStrokeColor(strokeColor.resolvedColor(with: traitCollection).withAlphaComponent(segAlpha).cgColor)
             ctx.setLineWidth(width)
             ctx.beginPath()
             ctx.move(to: recentPoints[i - 1])
