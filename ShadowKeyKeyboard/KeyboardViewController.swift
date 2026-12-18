@@ -174,6 +174,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     private var appearanceSyncWorkItems: [DispatchWorkItem] = []
     private weak var observedTraitWindow: UIWindow?
     private var windowTraitRegistration: UITraitChangeRegistration?
+    private var isExtensionInBackground = false
 
     private var page: Page = .letters
     private var shiftMode: ShiftMode = .shifted
@@ -362,6 +363,15 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
     }
 
+    private var canTrustSystemTraitUpdate: Bool {
+        if isExtensionInBackground { return false }
+        if let state = view?.window?.windowScene?.activationState,
+           state != .foregroundActive {
+            return false
+        }
+        return true
+    }
+
     private func attachWindowTraitObserverIfNeeded() {
         guard let window = view?.window, observedTraitWindow !== window else { return }
         if let prev = observedTraitWindow, let reg = windowTraitRegistration {
@@ -369,13 +379,25 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
         observedTraitWindow = window
         windowTraitRegistration = window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: UIWindow, _) in
-            self?.syncSystemAppearanceIfNeeded(force: true)
+            guard let self, self.canTrustSystemTraitUpdate else { return }
+            self.syncSystemAppearanceIfNeeded(force: true)
         }
     }
 
+    @objc private func handleHostAppBackgroundOrResign() {
+        isExtensionInBackground = true
+        cancelPendingAppearanceSyncs()
+    }
+
     @objc private func handleHostAppForegroundResume() {
-        syncSystemAppearanceIfNeeded(force: true)
-        schedulePostAppearAppearanceSyncs()
+        isExtensionInBackground = false
+        // Do NOT blindly re-read traits on foreground resume: iOS 27 leaves the remote extension's
+        // traitCollection poisoned to .dark from the background App Switcher snapshotter!
+        // Keep the already-valid foreground palette intact; only explicit keyboardAppearance changes apply.
+        if settings.appearanceMode == .system,
+           textDocumentProxy.keyboardAppearance != .default {
+            syncSystemAppearanceIfNeeded(force: true)
+        }
     }
 
     deinit {
@@ -412,10 +434,12 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         }
 
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+            guard self.canTrustSystemTraitUpdate else { return }
             self.syncSystemAppearanceIfNeeded(force: true)
         }
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: UIView, _) in
-            self?.syncSystemAppearanceIfNeeded(force: true)
+            guard let self, self.canTrustSystemTraitUpdate else { return }
+            self.syncSystemAppearanceIfNeeded(force: true)
         }
 
         NotificationCenter.default.addObserver(
@@ -424,18 +448,36 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
             name: UIPasteboard.changedNotification,
             object: nil
         )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleHostAppForegroundResume),
-            name: NSNotification.Name.NSExtensionHostWillEnterForeground,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleHostAppForegroundResume),
-            name: NSNotification.Name.NSExtensionHostDidBecomeActive,
-            object: nil
-        )
+        for bgName in [
+            NSNotification.Name.NSExtensionHostWillResignActive,
+            NSNotification.Name.NSExtensionHostDidEnterBackground,
+            UIScene.willDeactivateNotification,
+            UIScene.didEnterBackgroundNotification,
+            Notification.Name("UIApplicationWillResignActiveNotification"),
+            Notification.Name("UIApplicationDidEnterBackgroundNotification")
+        ] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleHostAppBackgroundOrResign),
+                name: bgName,
+                object: nil
+            )
+        }
+        for fgName in [
+            NSNotification.Name.NSExtensionHostWillEnterForeground,
+            NSNotification.Name.NSExtensionHostDidBecomeActive,
+            UIScene.willEnterForegroundNotification,
+            UIScene.didActivateNotification,
+            Notification.Name("UIApplicationWillEnterForegroundNotification"),
+            Notification.Name("UIApplicationDidBecomeActiveNotification")
+        ] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleHostAppForegroundResume),
+                name: fgName,
+                object: nil
+            )
+        }
         registerSettingsDarwinObserver()
     }
 
@@ -490,6 +532,7 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
 
     public override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        isExtensionInBackground = false
         inputView?.allowsSelfSizing = true
         settings = store.loadSettings()
         syncClipboardIfNeeded()
@@ -517,7 +560,8 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
         // Host apps like Gemini/Chrome/WebKit can deliver `keyboardAppearance` or remote window traits 50-300ms after cold XPC launch
         for delay in [0.0, 0.05, 0.16, 0.35] {
             let item = DispatchWorkItem { [weak self] in
-                self?.syncSystemAppearanceIfNeeded()
+                guard let self, self.canTrustSystemTraitUpdate else { return }
+                self.syncSystemAppearanceIfNeeded()
             }
             appearanceSyncWorkItems.append(item)
             if delay == 0.0 {
@@ -619,6 +663,9 @@ public final class KeyboardViewController: UIInputViewController, UIInputViewAud
     }
 
     private func syncSystemAppearanceIfNeeded(force: Bool = false) {
+        if !canTrustSystemTraitUpdate && settings.appearanceMode == .system && textDocumentProxy.keyboardAppearance == .default {
+            return
+        }
         let isDark = resolvedDarkAppearance
         applyExtensionInterfaceStyleOverride(isDark: isDark)
         guard force || lastObservedForcedDark != isDark else { return }
