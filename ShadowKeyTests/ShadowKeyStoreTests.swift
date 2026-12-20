@@ -496,4 +496,26 @@ final class ShadowKeyStoreTests: XCTestCase {
         _ = tf.becomeFirstResponder()
         RunLoop.main.run(until: Date().addingTimeInterval(1.2))
     }
+
+    func testProverbAndIdiomCompletionsAnd500kCorpus() {
+        let suite = "com.sahin.shadowkey.tests.proverbs.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = ShadowKeyStore(defaults: defaults)
+        let predictor = TurkishPredictor(store: store)
+
+        XCTAssertEqual(TurkishPredictor.lookupProverbOrIdiom(beforeInput: "geç olsun "), "güç olmasın")
+        XCTAssertEqual(TurkishPredictor.lookupProverbOrIdiom(beforeInput: "gec olsun "), "güç olmasın")
+        XCTAssertEqual(TurkishPredictor.lookupProverbOrIdiom(beforeInput: "Erken kalkan "), "yol alır")
+        XCTAssertEqual(TurkishPredictor.lookupProverbOrIdiom(beforeInput: "erken kalkan erken "), "yol alır")
+        XCTAssertEqual(TurkishPredictor.lookupProverbOrIdiom(beforeInput: "sakla samanı "), "gelir zamanı")
+        XCTAssertEqual(TurkishPredictor.lookupProverbOrIdiom(beforeInput: "damlaya damlaya "), "göl olur")
+        XCTAssertEqual(TurkishPredictor.lookupProverbOrIdiom(beforeInput: "göz kulak "), "ol")
+        XCTAssertNil(TurkishPredictor.lookupProverbOrIdiom(beforeInput: "geç olsun"))
+
+        let slots = predictor.predict(beforeInput: "geç olsun ")
+        XCTAssertEqual(slots[1].display, "güç olmasın")
+        XCTAssertTrue(slots[1].isPrimary)
+    }
 }

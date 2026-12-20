@@ -232,7 +232,8 @@ final class MappedTurkishCorpus {
             exactBytes.withUnsafeBufferPointer { exactPtr in
                 guard let exactBase = exactPtr.baseAddress else { return }
                 spans.withUnsafeBufferPointer { spanBuf in
-                    for rankIdx in 0..<spanBuf.count {
+                    let scanLimit = min(spanBuf.count, 3000)
+                    for rankIdx in 0..<scanLimit {
                         let packed = spanBuf[rankIdx]
                         let len = Int(packed & 0x3F)
                         guard len >= exactLen else { continue }
@@ -649,6 +650,15 @@ public final class TurkishPredictor {
                 ]
             }
 
+            if let phrase = Self.lookupProverbOrIdiom(beforeInput: beforeInput) {
+                let formattedPhrase = applyCase(phrase, capitalize: ctx.capitalizeSuggestion, allCaps: false)
+                return [
+                    PredictionSlot(display: pool[0], insertion: pool[0] + " ", replaceCount: 0),
+                    PredictionSlot(display: formattedPhrase, insertion: formattedPhrase + " ", replaceCount: 0, isPrimary: true),
+                    PredictionSlot(display: pool[1], insertion: pool[1] + " ", replaceCount: 0)
+                ]
+            }
+
             if let prev = ctx.previousWord,
                let emoji = Self.lookupEmoji(for: prev) {
                 return [
@@ -892,6 +902,205 @@ public final class TurkishPredictor {
         }
         return results
     }
+
+    // MARK: - Turkish Proverbs & Idioms Multi-Word Completion Engine
+
+    public static func lookupProverbOrIdiom(beforeInput: String?) -> String? {
+        guard let raw = beforeInput, !raw.isEmpty else { return nil }
+        // Only trigger after trailing whitespace (user finished typing the trigger words)
+        guard let lastCh = raw.last, lastCh.isWhitespace else { return nil }
+
+        // Extract last up to 4 alphabetic word tokens before trailing space
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        var tokens: [String] = []
+        var current = ""
+        for ch in trimmed.reversed() {
+            if ch.isLetter || ch == "'" || ch == "’" {
+                current.append(ch)
+            } else if ch.isWhitespace {
+                if !current.isEmpty {
+                    tokens.append(String(current.reversed()))
+                    current.removeAll(keepingCapacity: true)
+                    if tokens.count == 4 { break }
+                }
+            } else {
+                // Punctuation boundary breaks phrase context
+                if !current.isEmpty {
+                    tokens.append(String(current.reversed()))
+                }
+                break
+            }
+        }
+        if !current.isEmpty && tokens.count < 4 {
+            tokens.append(String(current.reversed()))
+        }
+        guard tokens.count >= 2 else { return nil }
+        let ordered = tokens.reversed().map { foldASCII(ShadowKeyText.lower($0)) }
+
+        // Longest-first lookup (4 words -> 3 words -> 2 words)
+        for length in stride(from: min(4, ordered.count), through: 2, by: -1) {
+            let key = ordered.suffix(length).joined(separator: " ")
+            if let completion = proverbAndIdiomCompletions[key] {
+                return completion
+            }
+        }
+        return nil
+    }
+
+    /// ASCII-folded 2..4 word Turkish proverbs & idioms -> natural Turkish completion
+    private static let proverbAndIdiomCompletions: [String: String] = [
+        // Atasözleri (Proverbs)
+        "gec olsun": "güç olmasın",
+        "erken kalkan": "yol alır",
+        "erken kalkan erken": "yol alır",
+        "sakla samani": "gelir zamanı",
+        "damlaya damlaya": "göl olur",
+        "ayagini yorganina": "göre uzat",
+        "agac yasken": "eğilir",
+        "acele ise": "şeytan karışır",
+        "azicik asim": "kaygısız başım",
+        "bir elin nesi": "var iki elin sesi var",
+        "bir elin nesi var": "iki elin sesi var",
+        "ne ekersen": "onu biçersin",
+        "gozden irak": "gönülden de ırak olur",
+        "gozden irak olan": "gönülden de ırak olur",
+        "sabreden dervis": "muradına ermiş",
+        "gulu seven": "dikenine katlanır",
+        "bal tutan": "parmağını yalar",
+        "lafla peynir": "gemisi yürümez",
+        "lafla peynir gemisi": "yürümez",
+        "komsu komsunun": "külüne muhtaçtır",
+        "can bogazdan": "gelir",
+        "dost kara gunde": "belli olur",
+        "isleyen demir": "pas tutmaz",
+        "tatli dil": "yılanı deliğinden çıkarır",
+        "uzum uzume": "baka baka kararır",
+        "ak akce": "kara gün içindir",
+        "bakarsan bag": "bakmazsan dağ olur",
+        "besle kargayi": "oysun gözünü",
+        "bugunun isini": "yarına bırakma",
+        "davulun sesi": "uzaktan hoş gelir",
+        "denize dusen": "yılana sarılır",
+        "evdeki hesap": "çarşıya uymaz",
+        "gunes girmeyen": "eve doktor girer",
+        "hamama giren": "terler",
+        "her iste": "bir hayır vardır",
+        "her yigidin": "bir yoğurt yiyişi vardır",
+        "iyilik yap": "denize at",
+        "keskin sirke": "küpüne zarar",
+        "korkunun ecele": "faydası yoktur",
+        "minareyi calan": "kılıfını hazırlar",
+        "mum dibine": "ışık vermez",
+        "para parayi": "çeker",
+        "ruzgar eken": "fırtına biçer",
+        "sutten agzi": "yanan yoğurdu üfleyerek yer",
+        "sutten agzi yanan": "yoğurdu üfleyerek yer",
+        "tasima su": "ile değirmen dönmez",
+        "tasima su ile": "değirmen dönmez",
+        "ummadigin tas": "baş yarar",
+        "yalancinin mumu": "yatsıya kadar yanar",
+        "zararin neresinden": "dönülse kârdır",
+        "zaman her": "şeyin ilacıdır",
+        "zaman her seyin": "ilacıdır",
+        "ates dustugu": "yeri yakar",
+        "ates olmayan": "yerden duman çıkmaz",
+        "ates olmayan yerden": "duman çıkmaz",
+        "bin bilsen": "de bir bilene danış",
+        "bin bilsen de": "bir bilene danış",
+        "can cikmayinca": "huy çıkmaz",
+        "civi civiyi": "söker",
+        "degirmen iki": "taştan muhabbet iki baştan",
+        "dikensiz gul": "olmaz",
+        "dost aci": "söyler",
+        "el elden": "üstündür",
+        "elma agacindan": "uzağa düşmez",
+        "emek olmadan": "yemek olmaz",
+        "eski dost": "düşman olmaz",
+        "fazla mal": "göz çıkarmaz",
+        "gulme komsuna": "gelir başına",
+        "gun dogmadan": "neler doğar",
+        "hatasiz kul": "olmaz",
+        "her horoz": "kendi çöplüğünde öter",
+        "her koyun": "kendi bacağından asılır",
+        "her seyin": "başı sağlık",
+        "iki karpuz": "bir koltuğa sığmaz",
+        "insan yedisinde": "ne ise yetmişinde de odur",
+        "it urur": "kervan yürür",
+        "kedi uzanamadigi": "ciğere mundar der",
+        "kendi dusen": "ağlamaz",
+        "kizim sana": "söylüyorum gelinim sen anla",
+        "kurt kocayinca": "köpeklerin maskarası olur",
+        "ne oldum": "dememeli ne olacağım demeli",
+        "nerede hareket": "orada bereket",
+        "ofke ile": "kalkan zararla oturur",
+        "ofke ile kalkan": "zararla oturur",
+        "olacakla olecege": "çare bulunmaz",
+        "olmaz olmaz": "deme olmaz olmaz",
+        "sabrin sonu": "selamettir",
+        "saglam kafa": "sağlam vücutta bulunur",
+        "saman altindan": "su yürütmek",
+        "son pismanlik": "fayda vermez",
+        "soz gumusse": "sükût altındır",
+        "su akar": "yolunu bulur",
+        "su uyur": "düşman uyumaz",
+        "tas yerinde": "ağırdır",
+        "tekerlek donunce": "yol açılır",
+        "ucuz etin": "yahnisi yavan olur",
+        "vakitsiz oten": "horozun başını keserler",
+        "yalniz tas": "duvar olmaz",
+        "yanlis hesap": "Bağdat'tan döner",
+        "yuvarlanan tas": "yosun tutmaz",
+
+        // Günlük Deyimler ve Kalıplar (Idioms & Everyday Phrases)
+        "goz kulak": "ol",
+        "lafi agzimdan": "aldın",
+        "eline koluna": "sağlık",
+        "allah razi": "olsun",
+        "canin sag": "olsun",
+        "bas goz": "üstüne",
+        "icim rahat": "etti",
+        "gonlun rahat": "olsun",
+        "kulak misafiri": "oldum",
+        "etekleri zil": "çalıyor",
+        "agzi kulaklarina": "vardı",
+        "kili kirk": "yarar",
+        "pireyi deve": "yapma",
+        "suya sabuna": "dokunmadan",
+        "tuz biber": "ekti",
+        "yuzu suyu": "hürmetine",
+        "dili damagi": "kurudu",
+        "eli kulaginda": "gelmek üzere",
+        "goz acip": "kapayıncaya kadar",
+        "igne atsan": "yere düşmez",
+        "kas yapayim": "derken göz çıkardı",
+        "nabza gore": "şerbet",
+        "sacini supurge": "etti",
+        "tas ustunde": "taş bırakmadı",
+        "yuregim agzima": "geldi",
+        "hayirli isler": "bol kazançlar",
+        "iyi ki": "varsın",
+        "eline emegine": "sağlık",
+        "agzina yuregine": "sağlık",
+        "allah kolaylik": "versin",
+        "allah uzun": "ömürler versin",
+        "allah sifalar": "versin",
+        "allah rahmet": "eylesin",
+        "basin sag": "olsun",
+        "basiniz sag": "olsun",
+        "gozun aydin": "olsun",
+        "hayirli olsun": "güle güle kullan",
+        "gule gule": "kullan",
+        "afiyet olsun": "eline sağlık",
+        "cok tesekkur": "ederim",
+        "rica ederim": "ne demek",
+        "ozur dilerim": "kusura bakma",
+        "kusura bakma": "geç kaldım",
+        "haber ver": "bekliyorum",
+        "kendine iyi": "bak",
+        "gorusmek uzere": "hoşça kal"
+    ]
 
     // MARK: - 15,000-Word Personal Learning Engine
 

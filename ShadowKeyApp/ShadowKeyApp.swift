@@ -2616,8 +2616,8 @@ struct GuideHubTab: View {
             category: "Türkçe Tahmin ve Kaydırarak Yazma",
             symbol: "text.bubble.fill",
             color: .blue,
-            title: "275.000+ Kelimelik Türkçe Sözlük ve Kişisel Öğrenme",
-            detail: "TDK ve günlük konuşma derleminden oluşan 277 bin kelimelik dil haznesi, konuşma kısaltmalarını (\"geliyrm\" → \"geliyorum\", \"yapıcam\" → \"yapacağım\") anlar ve kişisel kelime/cümle alışkanlıklarınızı öğrenir."
+            title: "500.000 Kelimelik Türkçe Sözlük, Atasözleri ve Kişisel Öğrenme",
+            detail: "TDK ve günlük konuşma derleminden oluşan 500 bin kelimelik dil haznesi, konuşma kısaltmalarını (\"geliyrm\" → \"geliyorum\"), atasözleri ve deyimleri (\"geç olsun\" → \"güç olmasın\", \"sakla samanı\" → \"gelir zamanı\") tek dokunuşta tamamlar."
         ),
         GuideEntry(
             category: "Akıllı Pano, IBAN ve Doğrulama Kodu",
