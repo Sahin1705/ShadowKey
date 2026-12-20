@@ -452,7 +452,7 @@ struct HomeKeyboardTab: View {
 
                     SetupStepRow(number: "1", title: "Klavyelere Ekleyin", detail: "Ayarlar'da NumBoard → Klavyeler menüsünden NumBoard'u açın.")
                     SetupStepRow(number: "2", title: "Tam Erişimi Açın", detail: "Titreşim, ses ve pano geçmişi için \"Tam Erişim'e İzin Ver\"i açın.")
-                    SetupStepRow(number: "3", title: "Yapıştırma İznini Açın", detail: "\"Diğer Uygulamalardan Yapıştırma → İzin Ver\" seçerek uyarıyı kapatın.")
+                    SetupStepRow(number: "3", title: "Yapıştırma İznini Açın", detail: "Ayarlar → Uygulamalar → NumBoard → Diğer uygulamalardan yapıştır → İzin Ver seçerek uyarıyı kapatın.")
                     SetupStepRow(number: "4", title: "Yerleşik Klavyeyi Kaldırın", detail: "Genel → Klavye → Klavyeler → Düzenle'den iOS klavyesini silip yalnızca NumBoard ve Emoji bırakın.")
 
                     BuiltInKeyboardInfoBox(actionTitle: nil, onAction: nil)
@@ -2236,8 +2236,8 @@ private struct WelcomeOnboardingView: View {
                         stepNumber: "3",
                         symbol: "doc.on.clipboard.fill",
                         color: .orange,
-                        title: "\"Diğer Uygulamalardan Yapıştırma\"yı İzin Ver Yapın",
-                        instruction: "Bir geri gelip NumBoard ayar sayfasında \"Diğer Uygulamalardan Yapıştırma\" seçeneğine dokunun ve \"Sor\" yerine \"İzin Ver\" olarak değiştirin."
+                        title: "\"Diğer uygulamalardan yapıştır\"ı İzin Ver Yapın",
+                        instruction: "Ayarlar → Uygulamalar → NumBoard → Diğer uygulamalardan yapıştır yoluna girin ve \"Sor\" yerine \"İzin Ver\" olarak değiştirin."
                     )
 
                     PastePermissionExplanationCard()
@@ -2418,7 +2418,7 @@ private struct PastePermissionExplanationCard: View {
                 Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Text("Yol: Ayarlar → Uygulamalar → NumBoard → Diğer Uygulamalardan Yapıştırma → İzin Ver")
+                Text("Yol: Ayarlar → Uygulamalar → NumBoard → Diğer uygulamalardan yapıştır → İzin Ver")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -2752,8 +2752,8 @@ struct GuideHubTab: View {
                             stepNumber: "3",
                             symbol: "doc.on.clipboard.fill",
                             color: .orange,
-                            title: "\"Diğer Uygulamalardan Yapıştırma\"yı İzin Ver Yapın",
-                            instruction: "Bir geri gelip NumBoard ayar sayfasında \"Diğer Uygulamalardan Yapıştırma\" seçeneğine dokunun ve \"Sor\" yerine \"İzin Ver\" olarak seçin."
+                            title: "\"Diğer uygulamalardan yapıştır\"ı İzin Ver Yapın",
+                            instruction: "Ayarlar → Uygulamalar → NumBoard → Diğer uygulamalardan yapıştır yoluna girin ve \"Sor\" yerine \"İzin Ver\" olarak seçin."
                         )
 
                         PastePermissionExplanationCard()
